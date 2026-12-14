@@ -1,0 +1,234 @@
+<p align="center"><img src="Resources/AppIcon-1024.png" width="128" alt="Mirage icon"></p>
+
+# Mirage
+
+Live wallpapers for macOS. Drop in a video, GIF, WebM, image or website and it plays
+behind your desktop icons, on every display, without eating your battery. Download
+wallpapers from any site you like; Mirage plays the files you already have.
+
+<p>
+  <img alt="macOS 14 or later" src="https://img.shields.io/badge/macOS-14%2B-000000?logo=apple&logoColor=white">
+  <img alt="Swift 5.9 or later" src="https://img.shields.io/badge/Swift-5.9%2B-F05138?logo=swift&logoColor=white">
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-2F80ED"></a>
+  <a href="https://github.com/bl4ck0uc4st/Mirage/actions/workflows/build.yml"><img alt="Build" src="https://github.com/bl4ck0uc4st/Mirage/actions/workflows/build.yml/badge.svg"></a>
+</p>
+
+<!-- screenshots -->
+
+## Highlights
+
+- **Plays what you download.** MP4, MOV and M4V (H.264, HEVC, AV1), WebM, GIF, animated PNG and WebP, still images, websites, HTML folders, and Wallpaper Engine video and web projects.
+- **Keeps playing after you quit.** The wallpaper runs in **Mirage Engine**, a small background player. Close the Mirage window or press ⌘Q and the wallpaper stays.
+- **Easy on your battery.** Playback pauses by itself when windows cover the desktop, when your Mac is locked, asleep or running hot, in Low Power Mode, and (if you want) on battery.
+- **Every display.** Use one wallpaper everywhere or a different one on each screen.
+- **Looks right everywhere.** Mirage sets a matching still as your regular macOS wallpaper, so Mission Control, Space switches and the lock screen match.
+- **Shuffle.** Change wallpaper every 15 minutes up to once a day, from your favorites or the whole library.
+- **Discover tab.** Links to good free wallpaper sites, and finds wallpapers already sitting in your Downloads folder.
+- **Native and small.** Swift, AppKit and SwiftUI, hardware video decoding, no accounts, no ads, no tracking.
+
+## Install
+
+You need **macOS 14 Sonoma or later** and the **Xcode Command Line Tools 16 or newer**. The full Xcode app isn't required.
+
+1. If you don't have the command line tools yet, open Terminal and run:
+
+   ```bash
+   xcode-select --install
+   ```
+
+2. Build and install (takes about a minute the first time):
+
+   ```bash
+   git clone https://github.com/bl4ck0uc4st/Mirage.git
+   cd Mirage
+   ./build.sh --install
+   ```
+
+   That builds the app, copies it to `/Applications` and opens it.
+   (No Git? Use the green **Code** button → **Download ZIP**, unzip it, `cd` into the folder and run `./build.sh --install`.)
+
+To update later, run `git pull && ./build.sh --install` in the same folder.
+
+## Quick start
+
+1. **Find a wallpaper.** Open the **Discover** tab and pick a site, such as Wallsflow, MoeWalls or MotionBGs. Download an MP4.
+2. **Add it.** Drag the file onto the Mirage window, or press ⌘O. Your first wallpaper goes straight onto your desktop.
+3. **Switch.** Double-click any wallpaper in your library to set it. With more than one display, choose the screen in the inspector on the right.
+4. **Quit Mirage.** The wallpaper keeps playing. Control it from the menu bar icon: pause, next wallpaper, favorites, open Mirage, or turn it off.
+
+The [user guide](docs/USER_GUIDE.md) walks through every feature.
+
+## Using Mirage
+
+### Adding wallpapers
+
+- Drag files or folders onto the window, or press **⌘O**.
+- Right-click a video in Finder → **Open With** → **Mirage**.
+- Drag a direct video link from your browser, or copy it and press **⌘V** in Mirage.
+- **⌘L** adds a website as a wallpaper.
+- GIFs, animated PNGs and WebPs are converted to MP4 once when you add them, which uses far less CPU and memory.
+- Mirage keeps its own copy of each wallpaper, so you can delete the download afterwards.
+
+### Quitting and turning off
+
+Mirage is two apps in one bundle:
+
+| | What it does | When it runs |
+| --- | --- | --- |
+| **Mirage** | The window: library, Discover and Settings. | Only while the window is open. ⌘Q or closing the window quits it and frees its memory. |
+| **Mirage Engine** | Plays the wallpaper and owns the menu bar icon. No library window and no SwiftUI views, so it stays light. | While a wallpaper is set. It quits by itself when nothing is playing. |
+
+To stop the wallpaper completely, choose **Turn Off Live Wallpaper** from the menu bar icon, from the **Playback** menu, or in **Settings**. Hold **⌥** in the Mirage menu and **Quit** becomes **Quit and Turn Off Live Wallpaper** (⌥⌘Q).
+
+**Start live wallpaper at login** (Settings) starts only Mirage Engine; the window stays closed.
+
+### Keyboard shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| ⌘O | Add wallpapers |
+| ⌘L | Add a website |
+| ⌘V | Add a copied file or link |
+| ⌘↩ | Set the selected wallpaper |
+| ⌘D | Add to or remove from Favorites |
+| ⇧⌘R | Show in Finder |
+| ⌘⌫ | Remove from library |
+| ⌘P | Pause or resume |
+| ⌘J | Shuffle |
+| ⌘1 / ⌘2 / ⌘3 | All Wallpapers / Favorites / Discover |
+| ⌥⌘I | Show or hide the inspector |
+| ⌘, | Settings |
+| ⌘Q | Quit Mirage (the wallpaper keeps playing) |
+| ⌥⌘Q | Quit and turn off the live wallpaper |
+
+## Formats
+
+| Type | Notes |
+| --- | --- |
+| MP4, MOV, M4V | H.264, HEVC, and AV1 on Macs that decode it. Hardware decoded, loops without a gap. |
+| GIF, animated PNG and WebP | Converted once to MP4 when added. |
+| WebM | Played through WebKit. |
+| JPG, PNG, HEIC, WebP | Still wallpapers. |
+| Websites and HTML folders | View-only on the desktop. |
+| Wallpaper Engine folders | Video and web projects (drop the folder that has `project.json`). Scene projects only run inside Wallpaper Engine. |
+
+MKV and AVI files can't be played by macOS; download the MP4 version instead.
+
+## Where to find wallpapers
+
+The Discover tab links to all of these:
+
+| Site | Good for |
+| --- | --- |
+| [MotionBGs](https://motionbgs.com) | Anime, games and scenery, most in HD and 4K |
+| [MoeWalls](https://moewalls.com) | Anime and game loops, up to 4K and ultrawide |
+| [Wallsflow](https://wallsflow.com) | Free HD and 4K MP4s: anime, games, cars, space |
+| [DesktopHut](https://www.desktophut.com) | A large community library |
+| [MyLiveWallpapers](https://mylivewallpapers.com) | Anime, game, movie and music loops |
+| [Pixabay Videos](https://pixabay.com/videos/search/loop/) | Royalty-free clips that loop |
+| [Mixkit](https://mixkit.co/free-stock-video/) | Free 4K stock footage, no sign-up |
+| [Coverr](https://coverr.co/stock-video-footage/looped) | Looped footage made for backgrounds |
+| [Pexels Videos](https://www.pexels.com/videos/) | Calm, minimal backgrounds |
+| [Wallpaper Engine Workshop](https://steamcommunity.com/app/431960/workshop/) | Needs Wallpaper Engine; see below |
+
+Check each site's license. Most allow personal use only.
+
+### Steam Workshop
+
+Subscribing to a Workshop item does nothing on a Mac: Steam only downloads it into Wallpaper Engine, which is Windows-only, and only for an account that owns Wallpaper Engine. If you own it, Valve's SteamCMD can fetch items:
+
+```bash
+mkdir -p ~/Steam && cd ~/Steam
+curl -sqL https://steamcdn-a.akamaihd.net/client/installer/steamcmd_osx.tar.gz | tar zxf -
+./steamcmd.sh +force_install_dir ~/Steam/ws +login STEAM_USERNAME +workshop_download_item 431960 ITEM_ID +quit
+open -a Mirage ~/Steam/ws/steamapps/workshop/content/431960/ITEM_ID
+```
+
+`ITEM_ID` is the number after `?id=` in the item's link. SteamCMD asks for your password and Steam Guard code the first time. It's an Intel app, so if Terminal says "Bad CPU type", run `softwareupdate --install-rosetta --agree-to-license` first. Pick items tagged **Video** (or Web).
+
+## Battery and performance
+
+- Each display gets one borderless window just above the system wallpaper, playing through AVFoundation with hardware decoding.
+- Playback pauses when windows cover the desktop (checked per display), when the screen is locked, asleep or showing the screen saver, in Low Power Mode, when the Mac is running hot, and optionally on battery.
+- When the same wallpaper plays on several displays, only one plays sound.
+- Mirage Engine never builds the library window, so with Mirage quit you're only running the player. Check it in Activity Monitor under **Mirage Engine**.
+
+## Settings
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| Start live wallpaper at login | On (set on the welcome screen) | Starts Mirage Engine at login. The window stays closed. |
+| Match the macOS wallpaper | On | Sets a still from the live wallpaper as the regular wallpaper. |
+| Hide desktop icons | Off | Draws the wallpaper above your desktop files. |
+| Pause when windows cover the desktop | On | Full-screen apps and maximized windows hide the wallpaper anyway. |
+| Pause in Low Power Mode | On | |
+| Pause on battery power | Off | Plays again when you plug in. |
+| Pause when your Mac is running hot | On | |
+| Mute all wallpapers | Off | Overrides each wallpaper's sound level. |
+| Change wallpaper | Never | Every 15 minutes, 30 minutes, hour, 3 hours or day. |
+| Shuffle favorites only | On | Uses the whole library if you have fewer than two favorites. |
+
+Each wallpaper also has its own fill, fit or stretch, speed and sound level in the inspector.
+
+## Troubleshooting
+
+- **"Mirage can't be opened."** You built it on your Mac, so Gatekeeper normally allows it. If it complains, right-click Mirage in Applications → **Open**.
+- **The wallpaper doesn't come back after restarting.** Turn on **Start live wallpaper at login** in Settings. If macOS asks, allow **Mirage Engine** in System Settings → General → Login Items & Extensions.
+- **It says Paused or Waiting.** Something in the pause rules applies: windows covering the desktop, Low Power Mode, battery, or heat. The menu bar icon shows which one; change the rules in Settings.
+- **A file won't add.** MKV and AVI aren't supported by macOS. Wallpaper Engine scenes only run inside Wallpaper Engine; look for a video version.
+- **Discover can't see Downloads.** Allow Mirage in System Settings → Privacy & Security → Files and Folders. Rebuilding the app can make macOS ask again.
+- **The lock screen isn't animated.** On purpose. On macOS 26 that needs editing Apple's private wallpaper catalog, which can break between updates. The lock screen shows the matching still instead.
+- **Screen Time counts Mirage Engine as always open.** Its wallpaper window is always on screen. Every live wallpaper app on macOS has this quirk.
+- **`swift: command not found` when building.** Install the command line tools with `xcode-select --install`.
+
+## How it works
+
+```mermaid
+flowchart LR
+    subgraph bundle["Mirage.app"]
+        windowApp["Mirage<br/>library window"]
+        engineApp["Mirage Engine<br/>background player"]
+    end
+    windowApp <-->|what plays where| stateFile[("state.json")]
+    engineApp <--> stateFile
+    windowApp -->|saves| libraryFile[("library.json<br/>and media files")]
+    libraryFile -->|reads| engineApp
+    windowApp -.->|nudges| engineApp
+    engineApp -.->|status| windowApp
+    engineApp --> desktopWindows["Desktop windows<br/>one per display"]
+    engineApp --> menuIcon["Menu bar icon"]
+```
+
+Both apps are built from the same Swift program. The copy inside `Contents/Library/LoginItems` has its own bundle ID and starts as Mirage Engine. The window writes what should play to `state.json` and sends a distributed notification; the engine plays it and reports its status back. Details are in [How it works](docs/HOW_IT_WORKS.md).
+
+## Project layout
+
+```
+Sources/Mirage/
+  App/      app lifecycle, menus, and Mirage Engine's menu bar menu
+  Engine/   Mirage Engine (background player), the link between it and the window app,
+            desktop windows, renderers (video, web, image), pause rules, power and coverage monitoring
+  Import/   importing and converting files, thumbnails, Downloads scanner
+  Model/    wallpaper model, library storage, preferences, app state
+  UI/       SwiftUI views
+Resources/  Info.plist, Engine-Info.plist and the app icon
+scripts/    make_icon.py (redraws the icon; needs Python with cairocffi and Pillow)
+docs/       user guide, how it works, images
+```
+
+Where things live on your Mac:
+
+- Library: `~/Library/Application Support/Mirage` (wallpapers, thumbnails, stills, `library.json`, `state.json`)
+- Settings: `defaults read io.github.bl4ck0uc4st.Mirage`
+
+## Uninstall
+
+1. In Settings, turn off **Start live wallpaper at login**.
+2. Choose **Turn Off Live Wallpaper** (Mirage Engine quits), then quit Mirage.
+3. Delete `/Applications/Mirage.app` and `~/Library/Application Support/Mirage`.
+
+## License
+
+[MIT](LICENSE) © 2026 Vraj Patel
+
+Made by [Vraj Patel](https://github.com/bl4ck0uc4st).

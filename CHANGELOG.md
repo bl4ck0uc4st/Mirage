@@ -1,0 +1,22 @@
+# Changelog
+
+## 1.1 (2026-12-13)
+
+- **The wallpaper keeps playing after you quit.** Playback moved to Mirage Engine, a small background app inside Mirage.app. Quitting Mirage with ⌘Q or closing its window no longer stops the wallpaper.
+- The menu bar icon now belongs to Mirage Engine and uses a plain, lightweight menu: Pause, Next Wallpaper, Favorites (or Recent), Open Mirage, and Turn Off Live Wallpaper.
+- New: **Quit and Turn Off Live Wallpaper** (⌥⌘Q, or hold ⌥ in the Mirage menu).
+- **Start live wallpaper at login** starts only the background player. If you had "Open Mirage at login" on, it moves over automatically.
+- Mirage is now a regular app with a Dock icon while its window is open, and quits when you close the window.
+- Settings shows whether the background player is running.
+- Discover: added Wallsflow, and the Steam Workshop card explains what works on a Mac.
+
+## 1.0 (2026-12-13)
+
+First release.
+
+- Plays MP4, MOV and M4V (H.264, HEVC, AV1), WebM, GIF, animated PNG and WebP (converted to MP4 once), still images, websites, HTML folders, and Wallpaper Engine video and web projects.
+- One wallpaper on every display, or a different one per display.
+- Pauses by itself when windows cover the desktop, when the Mac is locked or asleep, in Low Power Mode, when it's running hot, and optionally on battery.
+- Library with search, sorting, favorites, hover previews and an inspector for fill, speed and sound.
+- Discover tab with free wallpaper sites, plus a scan of your Downloads folder.
+- Shuffle on a timer, a matching still for the regular macOS wallpaper, an option to hide desktop icons, and mute all.
