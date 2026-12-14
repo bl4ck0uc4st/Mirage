@@ -1,0 +1,223 @@
+import AppKit
+
+/// A borderless, click-through window that sits just above the system wallpaper
+/// and below the desktop icons, on every Space.
+final class DesktopWindow: NSWindow {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+
+    static func make(for screen: NSScreen) -> DesktopWindow {
+        let window = DesktopWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        window.ignoresMouseEvents = true
+        window.isOpaque = true
+        window.hasShadow = false
+        window.backgroundColor = .black
+        window.canHide = false
+        window.animationBehavior = .none
+        window.isExcludedFromWindowsMenu = true
+        window.applyLevel(aboveIcons: false)
+
+        let content = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))
+        content.wantsLayer = true
+        content.layer?.backgroundColor = NSColor.black.cgColor
+        content.autoresizingMask = [.width, .height]
+        window.contentView = content
+        window.setFrame(screen.frame, display: false)
+        return window
+    }
+
+    func applyLevel(aboveIcons: Bool) {
+        let key: CGWindowLevelKey = aboveIcons ? .desktopIconWindow : .desktopWindow
+        level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(key)) + 1)
+    }
+}
+
+/// One display's desktop window plus the renderer currently shown in it.
+@MainActor
+final class DisplaySurface {
+    let key: String
+    let window: DesktopWindow
+    private(set) var wallpaperID: UUID?
+    private var source: MediaSource?
+    private var renderer: RendererView?
+    private var options: PlaybackOptions?
+    private var playing = false
+    private var aboveIcons = false
+
+    init(screen: NSScreen, key: String) {
+        self.key = key
+        self.window = DesktopWindow.make(for: screen)
+    }
+
+    func place(on screen: NSScreen, aboveIcons: Bool) {
+        if window.frame != screen.frame {
+            window.setFrame(screen.frame, display: true)
+        }
+        setAboveIcons(aboveIcons)
+    }
+
+    func setAboveIcons(_ value: Bool) {
+        guard value != aboveIcons else { return }
+        aboveIcons = value
+        window.applyLevel(aboveIcons: value)
+    }
+
+    /// Shows a wallpaper, cross-fading from the previous one.
+    func show(id: UUID,
+              source: MediaSource,
+              options: PlaybackOptions,
+              playing: Bool,
+              configure: (RendererView) -> Void) {
+        if wallpaperID == id, self.source == source, renderer != nil {
+            apply(options)
+            setPlaying(playing)
+            ensureVisible()
+            return
+        }
+        guard let container = window.contentView else { return }
+
+        let next = RendererView.make(for: source, options: options)
+        configure(next)
+        next.frame = container.bounds
+        next.autoresizingMask = [.width, .height]
+        let previous = renderer
+        next.alphaValue = previous == nil ? 1 : 0
+        container.addSubview(next)
+
+        renderer = next
+        wallpaperID = id
+        self.source = source
+        self.options = options
+        self.playing = playing
+        next.setPlaying(playing)
+        ensureVisible()
+
+        if let previous {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.7
+                next.animator().alphaValue = 1
+            }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 850_000_000)
+                previous.tearDown()
+                previous.removeFromSuperview()
+            }
+        }
+    }
+
+    func apply(_ newOptions: PlaybackOptions) {
+        guard newOptions != options else { return }
+        options = newOptions
+        renderer?.apply(newOptions)
+    }
+
+    func setPlaying(_ value: Bool) {
+        guard value != playing else { return }
+        playing = value
+        renderer?.setPlaying(value)
+    }
+
+    func close() {
+        renderer?.tearDown()
+        renderer?.removeFromSuperview()
+        renderer = nil
+        wallpaperID = nil
+        source = nil
+        options = nil
+        window.orderOut(nil)
+        window.close()
+    }
+
+    private func ensureVisible() {
+        guard !window.isVisible else { return }
+        let window = self.window
+        window.alphaValue = 0
+        window.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.6
+            window.animator().alphaValue = 1
+        }
+    }
+}
+
+extension NSScreen {
+    var displayID: CGDirectDisplayID? {
+        guard let number = deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return nil }
+        return CGDirectDisplayID(number.uint32Value)
+    }
+
+    /// Built from the display's EDID (vendor, model, serial), so it survives reboots and reconnection.
+    fileprivate var hardwareKey: String {
+        guard let id = displayID else { return localizedName }
+        return "\(CGDisplayVendorNumber(id))-\(CGDisplayModelNumber(id))-\(CGDisplaySerialNumber(id))"
+    }
+
+    /// Connected screens with a unique key each, primary display first.
+    static func keyed() -> [(screen: NSScreen, key: String)] {
+        var used: [String: Int] = [:]
+        return screens.map { (screen: NSScreen) -> (screen: NSScreen, key: String) in
+            let base = screen.hardwareKey
+            let count = used[base, default: 0]
+            used[base] = count + 1
+            return (screen: screen, key: count == 0 ? base : "\(base)#\(count + 1)")
+        }
+    }
+}
+
+extension DisplayInfo {
+    /// The connected displays, primary first.
+    @MainActor
+    static func current() -> [DisplayInfo] {
+        var infos: [DisplayInfo] = []
+        for (index, entry) in NSScreen.keyed().enumerated() {
+            let scale = entry.screen.backingScaleFactor
+            infos.append(DisplayInfo(id: entry.key,
+                                     name: entry.screen.localizedName,
+                                     isPrimary: index == 0,
+                                     pixelWidth: Int(entry.screen.frame.width * scale),
+                                     pixelHeight: Int(entry.screen.frame.height * scale)))
+        }
+        return infos
+    }
+}
+
+/// Keeps the regular macOS wallpaper in step with the live one, so Mission Control,
+/// Space switches and the lock screen show a matching still.
+enum SystemWallpaper {
+    @MainActor
+    static func set(_ url: URL, on screen: NSScreen) {
+        let options: [NSWorkspace.DesktopImageOptionKey: Any] = [
+            .imageScaling: NSNumber(value: NSImageScaling.scaleProportionallyUpOrDown.rawValue),
+            .allowClipping: NSNumber(value: true),
+        ]
+        do {
+            try NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: options)
+        } catch {
+            NSLog("Mirage: couldn't set the desktop picture: \(error.localizedDescription)")
+        }
+    }
+}
+
+enum StillMaker {
+    /// A full-resolution still for `id`, made once and cached.
+    static func still(for id: UUID, source: MediaSource?, paths: LibraryPaths) async -> URL? {
+        let destination = paths.still(for: id)
+        if FileManager.default.fileExists(atPath: destination.path) { return destination }
+        switch source {
+        case .video(let url)?:
+            do {
+                try await MediaTools.writeVideoFrame(url, to: destination, at: 0.5, maxPixel: nil)
+                return destination
+            } catch {
+                return nil
+            }
+        case .image(let url)?:
+            return url
+        default:
+            let thumbnail = paths.thumbnail(for: id)
+            return FileManager.default.fileExists(atPath: thumbnail.path) ? thumbnail : nil
+        }
+    }
+}
