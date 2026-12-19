@@ -273,6 +273,13 @@ final class WebRendererView: RendererView, WKNavigationDelegate, WKScriptMessage
         configuration.userContentController = contentController
         configuration.websiteDataStore = .nonPersistent()
         switch mode {
+        case .remote: break
+        case .page, .video:
+            contentController.addUserScript(WKUserScript(source: WebProjectBridge.webMLoopScript,
+                                                         injectionTime: .atDocumentStart, forMainFrameOnly: false,
+                                                         in: .defaultClient))
+        }
+        switch mode {
         case .page, .remote:
             contentController.addUserScript(WKUserScript(source: WebProjectBridge.audioScript,
                                                          injectionTime: .atDocumentStart, forMainFrameOnly: false))

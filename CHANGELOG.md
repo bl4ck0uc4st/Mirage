@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1
+
+- Recover when WebKit stalls on the last frame of a looping local WebM, including video backgrounds in Workshop projects. The page, clock and music keep running.
+
 ## 1.2
 
 - Browse in a grid or list, search by resolution and Workshop ID, and start silent previews on demand.

@@ -3,6 +3,38 @@ import Foundation
 /// Compatibility for Wallpaper Engine web projects. No native objects or file access are
 /// exposed to the page. Project data is passed separately as JSON, never as executable text.
 enum WebProjectBridge {
+    /// WebKit can leave a looping local WebM at its duration with paused and ended
+    /// both false. Give normal looping first chance. Seek only that video if it
+    /// is still stuck, without reloading the page or interrupting other media.
+    static let webMLoopScript = #"""
+    (() => {
+      const pending = new WeakSet();
+      function playing(video) {
+        return video.isConnected && video.loop && !video.paused && !video.seeking &&
+               !video.error && video.playbackRate > 0 && video.duration > 0 &&
+               Number.isFinite(video.duration);
+      }
+      function check(event) {
+        const video = event.target;
+        if (!(video instanceof HTMLVideoElement) || pending.has(video) || !playing(video)) return;
+        const remaining = (video.duration - video.currentTime) / video.playbackRate;
+        if (remaining > 0.6) return;
+        const source = video.currentSrc;
+        if (!/^file:\/\/[^?#]*\.webm(?:[?#]|$)/i.test(source)) return;
+        pending.add(video);
+        setTimeout(() => {
+          pending.delete(video);
+          if (playing(video) && video.currentSrc === source &&
+              video.currentTime >= video.duration - 0.001) {
+            video.currentTime = 0;
+          }
+        }, Math.max(0, remaining * 1000) + 100);
+      }
+      document.addEventListener('timeupdate', check, true);
+      document.addEventListener('playing', check, true);
+    })();
+    """#
+
     static func properties(at root: URL) async -> String? {
         await Task.detached(priority: .userInitiated) {
             guard let project = try? WallpaperProject(folder: root), project.type == "web",

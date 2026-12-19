@@ -194,6 +194,52 @@ struct ProjectTests {
         #expect(paused == true)
     }
 
+    @MainActor @Test func onlyStalledLocalWebMLoopsRestart() async throws {
+        _ = NSApplication.shared
+        let (root, folder, _) = try fixture()
+        defer { try? files.removeItem(at: root) }
+        let view = WebRendererView(mode: .page(page: folder.appendingPathComponent("pages/index.html"),
+                                               readAccess: folder),
+                                   options: PlaybackOptions(scaling: .fill, speed: 1, volume: 0))
+        defer { view.tearDown() }
+        view.setPlaying(true)
+        let web = view.webView
+        for _ in 0..<100 {
+            if (try? await web.evaluateJavaScript("!!window.wallpaperPropertyListener") as? Bool) == true { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+
+        // Reproduce WebKit's end-of-loop state without bundling a Workshop video.
+        let script = #"""
+          function fixture(src = 'file:///Background.webm', loop = true) {
+            const v = document.body.appendChild(document.createElement('video'));
+            v.loop = loop;
+            Object.defineProperties(v, {
+              currentSrc: { value: src }, duration: { value: 30.166 },
+              currentTime: { value: 30.166, writable: true },
+              paused: { value: false, writable: true }
+            });
+            v.dispatchEvent(new Event('timeupdate'));
+            return v;
+          }
+          const stalled = fixture(), native = fixture(), paused = fixture();
+          const once = fixture(undefined, false), remote = fixture('https://example.org/a.webm');
+          const mp4 = fixture('file:///a.mp4'), removed = fixture();
+          native.currentTime = 0.08;
+          paused.paused = true;
+          removed.remove();
+          await new Promise(resolve => setTimeout(resolve, 300));
+          return [stalled, native, paused, once, remote, mp4, removed].map(v => v.currentTime);
+        """#
+        let result: [Double]? = try await withCheckedThrowingContinuation { continuation in
+            web.callAsyncJavaScript(script, arguments: [:], in: nil, in: .defaultClient) { result in
+                continuation.resume(with: result.map { $0 as? [Double] })
+            }
+        }
+        let times = try #require(result)
+        #expect(times == [0, 0.08, 30.166, 30.166, 30.166, 30.166, 30.166])
+    }
+
     @MainActor @Test func webKitSendsDefaultsUpdatesPauseAndMasterVolume() async throws {
         let (root, folder, _) = try fixture()
         defer { try? files.removeItem(at: root) }
