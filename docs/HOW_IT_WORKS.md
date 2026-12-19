@@ -74,6 +74,14 @@ Each web page keeps its own viewport. If a local project is playing elsewhere an
 
 For compatible round vertical bars on a 2D `#spectrum` canvas, Mirage caches blurred shadows in a 1024 × 768 surface. Only the diffuse shadow length is rounded to a device pixel. WebKit still draws the original gradient stroke at its fractional coordinates. Unsupported paths, filters, transforms, translucent gradients and cache overflow use the normal canvas implementation. Video decoding, frame timing and the original project files are independent of this cache.
 
+### Cyber Deck
+
+The web folder with Workshop ID `3834380877` has per-wallpaper settings. The inspector reads the bundled GeoNames index as JSON. It passes city coordinates, time zones and display settings through the project's property listener. The original files stay intact.
+
+`DesktopMusic` shares one reader per enabled player across active desktops. Apple events target running process IDs. Chrome filters normal windows and YouTube Music tabs before the read-only playback check. The engine sends metadata to the matching local entry page through [media callbacks](https://docs.wallpaperengine.io/en/web/audio/media.html). The library preview receives no tracks. The optional Spotify visualizer filters by application and runs a stereo FFT on a serial queue.
+
+`DeckFeeds` supports the project's exact public RSS URLs for The Guardian, The Economist and BBC Technology plus the NASA FIRMS daily CSV. Both displays share an ephemeral, size-limited cache. The reader rejects redirects, filters recent satellite detections and passes up to 1,500 points to the map. The finance labels use the project's own quote responses. The engine makes no extra market requests.
+
 ## When it pauses
 
 `PlaybackPolicy` is plain logic over a few inputs from `SystemMonitor`:

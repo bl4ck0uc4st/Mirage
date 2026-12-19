@@ -19,9 +19,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.3.1</string>
+	<string>1.4</string>
 	<key>CFBundleVersion</key>
-	<string>6</string>
+	<string>7</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.utilities</string>
 	<key>LSMinimumSystemVersion</key>
@@ -32,6 +32,8 @@
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>© 2026 Vraj Patel</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Mirage Engine reads the playing song from the music apps you enable to show its details on Cyber Deck.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
 	<string>Mirage looks for live wallpapers you've downloaded so you can add them in one click.</string>
 	<key>NSAppTransportSecurity</key>

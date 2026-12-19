@@ -233,6 +233,10 @@ final class WebRendererView: RendererView, WKNavigationDelegate, WKScriptMessage
     private var projectTask: Task<Void, Never>?
     private var preparedProject = false
     private var mediaSuspended = false
+    private var deckReady = false
+    private let musicID = UUID()
+    private var musicAttached = false
+    private var levelsPending = false
     private var lastRecovery = Date.distantPast
 
     init(mode: Mode, options: PlaybackOptions) {
@@ -255,6 +259,11 @@ final class WebRendererView: RendererView, WKNavigationDelegate, WKScriptMessage
             contentController.addUserScript(WKUserScript(source: WebProjectBridge.audioScript,
                                                          injectionTime: .atDocumentStart, forMainFrameOnly: false))
             if case .page = mode {
+                if options.cyberDeck != nil, case .page(let page, _) = mode {
+                    DeckFeeds.install(in: contentController, for: page)
+                    contentController.addUserScript(WKUserScript(source: CyberDeckMedia.script,
+                                                                 injectionTime: .atDocumentStart, forMainFrameOnly: true))
+                }
                 contentController.addUserScript(WKUserScript(source: WebProjectBridge.projectScript,
                                                              injectionTime: .atDocumentStart, forMainFrameOnly: true))
             }
@@ -314,10 +323,57 @@ final class WebRendererView: RendererView, WKNavigationDelegate, WKScriptMessage
         self.options = options
         guard loaded, previous != options else { return }
         updateMedia()
-        if previous.projectToggles != options.projectToggles, case .page = mode {
+        if previous.projectToggles != options.projectToggles || previous.cyberDeck != options.cyberDeck,
+           case .page = mode {
             webView.callAsyncJavaScript("window.__mirageProject?.change(overrides)",
-                                        arguments: ["overrides": WebProjectBridge.overrides(options.projectToggles)],
+                                        arguments: ["overrides": WebProjectBridge.overrides(for: options)],
                                         in: nil, in: .page, completionHandler: nil)
+            updateMusic()
+        }
+    }
+
+    /// Only an opted-in local desktop entry can receive metadata. Previews, iframes,
+    /// websites and later navigations never receive playback information.
+    private var deckEntry: String? {
+        guard case .page(let url, _) = mode, url.isFileURL, webView.url == url,
+              url.lastPathComponent == "index.html", options.cyberDeck != nil else { return nil }
+        return url.absoluteString
+    }
+
+    private func updateMusic() {
+        guard EngineLink.isEngineProcess, playing, deckReady, deckEntry != nil,
+              let deck = options.cyberDeck, !deck.musicPlayers.isEmpty else {
+            stopMusic()
+            return
+        }
+        musicAttached = true
+        DesktopMusic.shared.set(.init(players: deck.musicPlayers,
+                                      spectrum: deck.spotifyEnabled && deck.spotifySpectrumEnabled,
+                                      receive: { [weak self] in self?.sendTrack($0) },
+                                      levels: { [weak self] in self?.sendLevels($0) }), for: musicID)
+    }
+
+    private func stopMusic() {
+        guard musicAttached else { return }
+        musicAttached = false
+        DesktopMusic.shared.set(nil, for: musicID)
+        sendTrack(nil)
+    }
+
+    private func sendTrack(_ song: MusicTrack?) {
+        guard let entry = deckEntry else { return }
+        let payload: Any = song.map { $0.payload as Any } ?? NSNull()
+        webView.callAsyncJavaScript("if (location.href === entry) window.__mirageDeck?.update(song)",
+                                    arguments: ["entry": entry, "song": payload],
+                                    in: nil, in: .page, completionHandler: nil)
+    }
+
+    private func sendLevels(_ levels: [Float]) {
+        guard !levelsPending, let entry = deckEntry else { return }
+        levelsPending = true
+        webView.callAsyncJavaScript("if (location.href === entry) window.__mirageDeck?.levels(values)",
+                                    arguments: ["entry": entry, "values": levels], in: nil, in: .page) { [weak self] _ in
+            self?.levelsPending = false
         }
     }
 
@@ -340,6 +396,7 @@ final class WebRendererView: RendererView, WKNavigationDelegate, WKScriptMessage
 
     private func updatePlayback() {
         updateMedia()
+        updateMusic()
         if isVideo {
             runScript(playing ? "window.mirage && mirage.play();" : "window.mirage && mirage.pause();")
             if playing { scheduleSnapshot() }
@@ -413,6 +470,8 @@ final class WebRendererView: RendererView, WKNavigationDelegate, WKScriptMessage
 
     override func tearDown() {
         super.tearDown()
+        stopMusic()
+        deckReady = false
         loaded = false
         projectTask?.cancel()
         freezeTask?.cancel()
@@ -430,6 +489,12 @@ final class WebRendererView: RendererView, WKNavigationDelegate, WKScriptMessage
 
     // MARK: WKNavigationDelegate
 
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        deckReady = false
+        stopMusic()
+        projectTask?.cancel()
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         loaded = true
         projectTask?.cancel()
@@ -439,10 +504,15 @@ final class WebRendererView: RendererView, WKNavigationDelegate, WKScriptMessage
                       let self, self.loaded else { return }
                 let args: [String: Any] = [
                     "json": json, "fps": self.window?.screen?.maximumFramesPerSecond ?? 60,
-                    "overrides": WebProjectBridge.overrides(self.options.projectToggles)
+                    "overrides": WebProjectBridge.overrides(for: self.options)
                 ]
                 self.webView.callAsyncJavaScript("window.__mirageProject?.configure(json, overrides, fps)",
-                                                 arguments: args, in: nil, in: .page, completionHandler: nil)
+                                                 arguments: args, in: nil, in: .page) { [weak self] result in
+                    guard case .success = result, let self, self.loaded, self.deckEntry != nil else { return }
+                    self.runScript(CyberDeckFinance.script)
+                    self.deckReady = true
+                    self.updateMusic()
+                }
             }
         }
         updatePlayback()
@@ -452,6 +522,8 @@ final class WebRendererView: RendererView, WKNavigationDelegate, WKScriptMessage
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        stopMusic()
+        deckReady = false
         loaded = false
         projectTask?.cancel()
         snapshotScheduled = false

@@ -80,7 +80,12 @@ struct WallpaperInspector: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if !wallpaper.projectToggles.isEmpty { projectSection }
+                if let settings = wallpaper.cyberDeckSettings {
+                    CyberDeckControls(wallpaper: wallpaper, settings: settings)
+                    MusicControls(wallpaper: wallpaper)
+                } else if !wallpaper.projectToggles.isEmpty {
+                    projectSection
+                }
                 playbackSection
                 clockSection
                 DisclosureGroup("File details") { detailsSection.padding(.top, 8) }
@@ -131,7 +136,8 @@ struct WallpaperInspector: View {
                 if previewing, model.libraryVisible, let source = library.mediaSource(for: wallpaper) {
                     RendererPreview(source: source,
                                     options: PlaybackOptions(scaling: scaling, speed: speed, volume: 0,
-                                                             projectToggles: wallpaper.projectToggles),
+                                                             projectToggles: wallpaper.projectToggles,
+                                                             cyberDeck: wallpaper.cyberDeckSettings),
                                     configure: snapshotHook)
                         .allowsHitTesting(false)
                 }

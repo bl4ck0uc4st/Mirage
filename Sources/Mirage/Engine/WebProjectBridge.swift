@@ -47,6 +47,14 @@ enum WebProjectBridge {
         toggles.reduce(into: [:]) { $0[$1.id] = $1.enabled }
     }
 
+    static func overrides(for options: PlaybackOptions) -> [String: Any] {
+        var values: [String: Any] = overrides(options.projectToggles)
+        if let settings = options.cyberDeck {
+            values.merge(settings.overrides) { _, setting in setting }
+        }
+        return values
+    }
+
     /// Start silent, including media created with new Audio() before the document finishes.
     /// Keep the author's mix separate from Mirage's master fader.
     static let audioScript = #"""

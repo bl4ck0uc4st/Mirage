@@ -144,7 +144,9 @@ Check each site's license. Most allow personal use only.
 
 **What carries over** — Video files keep their original pixels and embedded tracks. Web projects use WebKit with the author’s [property callbacks](https://docs.wallpaperengine.io/en/web/api/propertylistener.html), including supported switches for clocks, dates and music. Imported Wallpaper Engine projects with audio controls start at 25% volume. Your usual movies and live previews start silent.
 
-**What needs Wallpaper Engine** — [Wallpaper Engine has no native macOS version](https://help.wallpaperengine.io/en/functionality/linuxmacos.html). Mirage cannot run SceneScript, render packed scene effects, execute Windows apps, capture system audio for visualizers or provide Windows media-session data. **Check Media** can import a separate video or image from a scene when available. Mirage identifies that fallback and leaves the Workshop preview alone.
+**[Cyber Deck](https://steamcommunity.com/sharedfiles/filedetails/?id=3834380877)** has its own [controls in the library](docs/USER_GUIDE.md#cyber-deck). Edit six clocks, weather, panels and markets. Turn on **Now playing** sources to share song details from Spotify, Apple Music or YouTube Music in Chrome with the wallpaper. Spotify audio bars are optional.
+
+**What needs Wallpaper Engine** — [Wallpaper Engine has no native macOS version](https://help.wallpaperengine.io/en/functionality/linuxmacos.html). Mirage cannot run SceneScript, render packed scene effects, execute Windows apps or supply a general Windows media session. **Check Media** can import a separate video or image from a scene when available. Mirage identifies that fallback and leaves the Workshop preview alone.
 
 ## Battery and performance
 

@@ -278,6 +278,7 @@ final class WallpaperPlayer {
                                volume: owners.contains(key) ? wallpaper.volume : 0,
                                clock: wallpaper.clock,
                                projectToggles: wallpaper.projectToggles,
+                               cyberDeck: wallpaper.cyberDeckSettings,
                                soundtrack: library.soundtrackURL(for: wallpaper))
     }
 

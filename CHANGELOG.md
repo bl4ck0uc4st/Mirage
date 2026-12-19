@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4
+
+- Edit Cyber Deck’s main forecast, six world clocks, units, panels, rendering mode and market currency in the library. Existing imports gain these controls automatically.
+- Show playing tracks from Spotify, Apple Music or YouTube Music in Chrome on Cyber Deck. Music sources are opt-in. The panel clears when playback stops. Spotify audio bars have a separate switch.
+- Restore missing news and NASA fire data, share those requests across displays, and label market data with its update time or availability.
+
 ## 1.3.1
 
 - Paste a Workshop link in Discover to start a download through Steam. Mirage checks for existing copies first and shows **Add** when the project is ready. Type an ID and press Return for the same result.

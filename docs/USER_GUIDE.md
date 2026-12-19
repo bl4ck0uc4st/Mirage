@@ -154,9 +154,22 @@ When the project is ready, click **Add**. For an existing import, choose **Show 
 
 Use **Browse Workshop → Web Clocks** to find projects that display live time. Web content runs in WebKit and compatibility varies. Import only projects you trust. A Web project may fetch its own online content. Mirage skips external file references, and the wallpaper cannot click or type on your behalf.
 
-Some web wallpapers animate bars in time with a bundled song. Mirage can load the project's own `spectrum.bin` from beside its HTML page. Choose the bundled music option if the project offers a choice of sources. Mirage does not record your Mac's audio.
+Some web wallpapers animate bars in time with a bundled song. Mirage can load the project's own `spectrum.bin` from beside its HTML page. Choose the bundled music option if the project offers a choice of sources. Bundled music requires no audio capture.
 
 The **Include scenes** switch reveals scene projects. **Check Media** looks for a separate playable video or image, ignoring preview art. These imports only include that media, compatible audio and recognized clock settings. Effects and scripts inside `scene.pkg` require Wallpaper Engine.
+
+### Cyber Deck
+
+Select [Cyber Deck](https://steamcommunity.com/sharedfiles/filedetails/?id=3834380877) in the library. Use the controls on the right. The settings follow this wallpaper to every display, even when the library is closed.
+
+- **Edit cities & weather…** lets you choose the main forecast and six cities. Select a slot, search by city or country, choose a result and click **Apply**. The main forecast starts in Greenwich. Hiding its name changes the label to **Local**. The center clock follows the Mac. Weather requests use the selected coordinates.
+- **Panels & performance** controls which panels appear, automatic page changes and the project's rendering mode. Hiding a panel leaves its space empty. Balanced keeps the standard effects. Eco simplifies some animations.
+- **Markets** sets the currency, conversion and crypto page. Look under each price for its UTC time, daily date or cache status. Spot checks can be five minutes or more apart. Some assets have only daily data. Network limits can leave charts unavailable.
+- **Now playing** lets you enable each music source separately. Start a song in Spotify, Apple Music or a regular Chrome tab on music.youtube.com. If prompted, macOS Automation permission lets Mirage read playback from the selected app. Chrome can block the playback check when JavaScript from Apple Events is disabled. Other tabs, streams and private windows are excluded.
+
+Only enable music sources for a project you trust. The local wallpaper receives the song details and can access the network. Song information can appear in screen shares. Mirage disables Cyber Deck’s lyrics lookups. If several players are active, the most recently detected song takes priority. When all sources pause or quit, the panel returns to **Nothing Playing**.
+
+**Spotify visualizer → React to Spotify audio** is separate and off by default. It needs Screen & System Audio Recording access. Mirage analyzes Spotify’s audio on the Mac and sends only band levels to the wallpaper. It saves no audio. You can show song details without turning this on.
 
 ## Updating and uninstalling
 

@@ -90,6 +90,7 @@ struct Wallpaper: Identifiable, Codable, Hashable, Sendable {
     var clock = ClockSettings()
     var workshopID: String? = nil
     var projectToggles: [ProjectToggle] = []
+    var cyberDeck: CyberDeckSettings? = nil
     var soundtrackName: String? = nil
     var isSceneMedia = false
 }
@@ -120,6 +121,7 @@ extension Wallpaper {
         clock = (try? c.decode(ClockSettings.self, forKey: .clock)) ?? ClockSettings()
         workshopID = try c.decodeIfPresent(String.self, forKey: .workshopID)
         projectToggles = (try? c.decode([ProjectToggle].self, forKey: .projectToggles)) ?? []
+        cyberDeck = try? c.decode(CyberDeckSettings.self, forKey: .cyberDeck)
         soundtrackName = try c.decodeIfPresent(String.self, forKey: .soundtrackName)
         isSceneMedia = try c.decodeIfPresent(Bool.self, forKey: .isSceneMedia) ?? false
     }
@@ -219,6 +221,7 @@ struct PlaybackOptions: Equatable, Sendable {
     var volume: Double
     var clock = ClockSettings()
     var projectToggles: [ProjectToggle] = []
+    var cyberDeck: CyberDeckSettings? = nil
     var soundtrack: URL? = nil
 }
 

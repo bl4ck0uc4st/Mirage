@@ -33,6 +33,7 @@ enum EngineLink {
         case status
         /// Asks the engine to post its status.
         case statusRequest
+        case musicRequest, musicStatus
 
         var name: Notification.Name {
             Notification.Name("io.github.bl4ck0uc4st.Mirage.\(rawValue)")
