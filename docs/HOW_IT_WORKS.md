@@ -124,3 +124,12 @@ When enabled, the engine grabs a full-resolution frame half a second into the vi
 The views avoid SwiftUI's macro-based `@State` (it uses a small `LocalState` wrapper instead), so the project builds with the Command Line Tools alone, without the full Xcode app.
 
 For optional integration checks, `MIRAGE_SCENE_FIXTURE` points to the downloaded project directory for Workshop item `2600810722`, `MIRAGE_TEST_SIGNED_APP` points to a signed Mirage.app, and `MIRAGE_TEST_STEAM_APP` points to Steam.app. Cleanup tests use temporary files and simulated privacy requests.
+
+To test the last step of uninstall on a Mac with a graphical session, run this standalone check from the repository root. It presents an isolated progress sheet, ends the sheet and verifies that AppKit accepts Quit. It cannot uninstall an app or reset permissions.
+
+~~~bash
+mkdir -p .build
+swiftc -parse-as-library Sources/Mirage/App/UninstallExit.swift \
+  Tests/Integration/UninstallExitCheck.swift -o .build/check-uninstall-exit
+.build/check-uninstall-exit
+~~~

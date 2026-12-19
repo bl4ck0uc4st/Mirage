@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.1
+
+- Close the progress sheet before quitting after a successful uninstall. This fixes a window that could remain open after Mirage had moved to Trash.
+- Show how many optional downloads and Workshop folders will remain on the Mac before you confirm removal.
+
 ## 1.5
 
 - Import supported 2D `scene.pkg` projects from Discover, a folder or the package file. Edit supported clocks, dates, motion, light rays and lightning in **Scenes**.

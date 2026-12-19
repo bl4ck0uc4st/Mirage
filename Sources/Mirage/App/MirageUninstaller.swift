@@ -88,7 +88,7 @@ enum MirageUninstaller {
         }.value
         try MirageRemoval.removeApplication()
         finished = true
-        NSApp.terminate(nil)
+        UninstallExit.finish()
     }
 
     static func dependsOnSelection(_ picture: URL, paths: [URL]) -> Bool {

@@ -24,7 +24,7 @@ struct UninstallView: View {
             case .review, .confirmation:
                 if let plan { review(plan) }
             case .removing:
-                progress("Uninstalling Mirage… The app will close when finished.")
+                progress("Uninstalling Mirage…")
             case .failed:
                 ScrollView {
                     Text(verbatim: error).textSelection(.enabled)
@@ -75,8 +75,10 @@ struct UninstallView: View {
             var scope = ["the listed Mirage data"]
             if downloads > 0 { scope.append(downloads == 1 ? "1 original download" : "\(downloads) original downloads") }
             if workshops > 0 { scope.append(workshops == 1 ? "1 Workshop folder" : "\(workshops) Workshop folders") }
-            return "This will permanently delete \(scope.formatted(.list(type: .and))). Live wallpaper stops on every display. Only the app goes to the Trash."
-        case .removing: return "Removing the files you approved."
+            let kept = plan?.entries.filter { $0.kind != .mirage && !selected.contains($0.id) }.count ?? 0
+            let reminder = kept == 0 ? "" : " You’re keeping \(kept) unselected \(kept == 1 ? "item" : "items") outside Mirage."
+            return "This will permanently delete \(scope.formatted(.list(type: .and))). Only the app goes to the Trash." + reminder
+        case .removing: return "Removing the files you approved. Mirage will close when finished."
         case .failed: return "Retry to scan again and review the remaining files."
         }
     }
@@ -107,7 +109,7 @@ struct UninstallView: View {
                              detail: "Both login items will be removed. Privacy permissions for Mirage and Mirage Engine will reset. Desktops using a deleted file will switch to the macOS default wallpaper.",
                              entries: entries.filter { $0.kind == .mirage },
                              selected: $selected, canSelect: false, expanded: final)
-                if !final { SectionHeader("Optional files outside Mirage") }
+                if !final { SectionHeader("Optional files · Unselected items stay on your Mac") }
                 let downloads = entries.filter { $0.kind == .download }
                 if !downloads.isEmpty || !final {
                     RemovalGroup(title: "Original downloads",
