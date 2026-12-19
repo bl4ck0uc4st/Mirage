@@ -14,7 +14,9 @@ struct CyberDeckControls: View {
                 Label("Edit cities & weather…", systemImage: "globe")
                     .frame(maxWidth: .infinity)
             }
-            Text((1...6).map { settings.locations.name(at: $0) }.joined(separator: " · "))
+            Text([1...3, 4...6].map { slots in
+                slots.map { settings.locations.name(at: $0) }.joined(separator: " · ")
+            }.joined(separator: "\n"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -214,30 +216,17 @@ struct CyberDeckCityEditor: View {
             ProgressView("Loading cities…").frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let index, !index.isEmpty {
             let cities = index.matches(query)
-            List(cities, id: \.city) { entry in
-                let city = entry.city
-                Button {
-                    draft.cities[selected] = city
-                } label: {
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(city.name).lineLimit(1)
-                            Text(entry.countryName + " · " + city.zone.replacingOccurrences(of: "_", with: " "))
-                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                        Spacer(minLength: 0)
-                        if draft.cities[selected] == city {
-                            Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
-                                .accessibilityLabel("Selected")
-                        }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(cities, id: \.city) { entry in
+                        result(entry)
+                        Divider()
                     }
-                    .padding(.vertical, 3)
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .help("\(city.name), \(entry.countryName) · \(city.latitude), \(city.longitude)")
+                .padding(.horizontal, 12)
             }
-            .listStyle(.inset)
+            .id(query)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay {
                 if cities.isEmpty { Text("No matching cities").foregroundStyle(.secondary) }
             }
@@ -246,6 +235,30 @@ struct CyberDeckCityEditor: View {
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    private func result(_ entry: CyberDeckCityIndex.Entry) -> some View {
+        let city = entry.city
+        return Button {
+            draft.cities[selected] = city
+        } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(city.name).lineLimit(1)
+                    Text(entry.countryName + " · " + city.zone.replacingOccurrences(of: "_", with: " "))
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                if draft.cities[selected] == city {
+                    Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
+                        .accessibilityLabel("Selected")
+                }
+            }
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("\(city.name), \(entry.countryName) · \(city.latitude), \(city.longitude)")
     }
 
     private var units: some View {

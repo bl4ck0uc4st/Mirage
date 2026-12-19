@@ -14,11 +14,31 @@ enum CyberDeckMedia {
         };
       }
       window.wallpaperRegisterAudioListener = callback => {
-        if (typeof callback === 'function') events.set('Audio', callback);
+        if (typeof callback !== 'function') return;
+        events.set('Audio', callback);
+        // Cyber Deck expects a continuous Windows audio stream and otherwise
+        // reports an error after 15 seconds. Mirage sends levels only during
+        // opted-in playback and reports real capture failures in the inspector.
+        if (typeof audioWarned === 'boolean') audioWarned = true;
       };
       const send = (kind, data) => {
         try { events.get(kind)?.(data); } catch (_) {}
       };
+      function publishTrack(song) {
+        // setTrack also writes names to the scrolling log. Keep a source-only
+        // entry there so a paused song doesn't linger in a screen share.
+        const log = window.log;
+        const detail = 'MEDIA ' + song.title + (song.artist ? ' - ' + song.artist : '');
+        try {
+          if (typeof log === 'function') {
+            window.log = (message, ...args) =>
+              log.call(window, message === detail ? 'MEDIA ' + song.source : message, ...args);
+          }
+          send('Properties', {title:song.title, artist:song.artist, albumTitle:song.albumTitle});
+        } finally {
+          if (typeof log === 'function') window.log = log;
+        }
+      }
       // If only metadata is enabled, hide the project's "no signal" placeholder.
       function showBars(visible) {
         const canvas = document.getElementById('viz');
@@ -41,7 +61,7 @@ enum CyberDeckMedia {
           if (!old || old.source !== song.source || old.title !== song.title ||
               old.artist !== song.artist || old.albumTitle !== song.albumTitle) {
             send('Status', {enabled:true});
-            send('Properties', {title:song.title, artist:song.artist, albumTitle:song.albumTitle});
+            publishTrack(song);
             showBars(false);
           }
           if (!old || old.thumbnail !== song.thumbnail) send('Thumbnail', {thumbnail:song.thumbnail});

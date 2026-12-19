@@ -70,13 +70,20 @@ struct DesktopMusicTests {
         const window = globalThis, location = {protocol:'file:'}, CONFIG = {lyrics:'lrclib'};
         const document = {getElementById:()=>null};
         const clearTimeout=()=>{}, setTimeout=()=>{};
-        let title = '', duration = 0, state = 0, bars = 0, lookup = true;
+        let title = '', duration = 0, state = 0, bars = 0, lookup = true, audioWarned = false;
+        const lines = [];
+        const logger = window.log = message => lines.push(message);
         """)
         js.evaluateScript(CyberDeckMedia.script)
         js.evaluateScript("""
         wallpaperRegisterMediaStatusListener(v=>{if (!v.enabled) title=''});
         wallpaperRegisterMediaPlaybackListener(v=>state=v.state);
-        wallpaperRegisterMediaPropertiesListener(v=>{title=v.title;lookup=CONFIG.lyrics!=='off'});
+        wallpaperRegisterMediaPropertiesListener(v=>{
+            title=v.title;
+            lookup=CONFIG.lyrics!=='off';
+            log('MEDIA ' + title + ' - ' + v.artist);
+            log('WEATHER loaded');
+        });
         wallpaperRegisterMediaTimelineListener(v=>duration=v.duration);
         wallpaperRegisterAudioListener(v=>bars=v.length)
         """)
@@ -84,6 +91,8 @@ struct DesktopMusicTests {
         js.setObject(track.payload, forKeyedSubscript: "song" as NSString)
         js.evaluateScript("__mirageDeck.update(song);__mirageDeck.levels(new Array(128).fill(0.1))")
         #expect(js.evaluateScript("!lookup && title===song.title && duration===90 && state===1 && bars===128").toBool())
+        #expect(js.evaluateScript("audioWarned && window.log===logger").toBool())
+        #expect(js.evaluateScript("lines.join('|')").toString() == "MEDIA Spotify|WEATHER loaded")
         js.evaluateScript("__mirageDeck.update(null)")
         #expect(js.evaluateScript("state===0 && title===''").toBool())
         #expect(js.exception == nil)
