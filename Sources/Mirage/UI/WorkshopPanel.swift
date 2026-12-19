@@ -34,14 +34,16 @@ struct WorkshopPanel: View {
                 .fixedSize()
             }
 
-            Text("Paste a link to a Wallpaper Engine Video or Web project. Mirage checks your Steam folders first.")
+            Text("Paste a Wallpaper Engine link to download it with Steam. If you type an ID, press Return.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
-                TextField("Workshop link or item ID", text: $model.workshopDraft)
+                TextField("Workshop link or item ID", text: Binding(
+                    get: { model.workshopDraft }, set: { model.editWorkshopDraft($0) }
+                ))
                     .textFieldStyle(.roundedBorder)
-                    .onSubmit { refresh += 1 }
+                    .onSubmit { model.downloadWorkshopItem() }
                 if !model.workshopDraft.isEmpty {
                     Button("Clear", systemImage: "xmark.circle.fill") { model.workshopDraft = "" }
                         .labelStyle(.iconOnly)
@@ -68,7 +70,25 @@ struct WorkshopPanel: View {
                         Spacer()
                         showInLibrary(existing)
                     }
-                } else if let project = projects.first(where: { $0.item == item }) {
+                } else if model.workshopStatus.isBusy {
+                    HStack(spacing: 10) {
+                        ProgressView().controlSize(.small)
+                        VStack(alignment: .leading, spacing: 3) {
+                            switch model.workshopStatus {
+                            case .checking: Text("Checking this Mac…")
+                            case .downloading: Text("Downloading with Steam…")
+                            default: Text("Waiting for Steam…")
+                            }
+                            if case .waiting = model.workshopStatus {
+                                Text("Sign in to Steam if prompted. Mirage will show Add when the download is ready.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        Link("View on Steam ↗", destination: item.url)
+                    }
+                    .accessibilityElement(children: .contain)
+                } else if let project = model.workshopStatus.project ?? projects.first(where: { $0.item == item }) {
                     if project.kind == .unsupported {
                         Label("This project needs Wallpaper Engine. Choose Video or Web in Browse Workshop.", systemImage: "info.circle")
                             .font(.callout).foregroundStyle(.secondary)
@@ -148,6 +168,12 @@ struct WorkshopPanel: View {
                 }
             }
             Spacer()
+            if model.workshopStatus.project?.id == project.id {
+                Label("Downloaded", systemImage: "checkmark.circle.fill")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+            }
             if let wallpaper = existingWallpaper(for: project.item) {
                 showInLibrary(wallpaper)
             } else {
@@ -192,19 +218,33 @@ private struct WorkshopDownload: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Link("View item \(item.id) on Steam ↗", destination: item.url)
-            Text("Use the Steam account that owns Wallpaper Engine. Some items aren’t available on macOS.")
-                .foregroundStyle(.secondary)
-            if let steamApp {
-                Text("In Steam’s Console tab, press ⌘V and then Return. Come back to Mirage when the download finishes.")
+            if case .failed(let message) = model.workshopStatus {
+                Label(message, systemImage: "exclamationmark.triangle")
                     .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 10) {
-                    Text(item.downloadCommand).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
-                    Spacer()
-                    Button("Copy & Open Steam") { openSteam(steamApp) }
+            }
+            HStack {
+                Link("View item \(item.id) on Steam ↗", destination: item.url)
+                Spacer()
+                if steamApp != nil {
+                    Button("Download", systemImage: "arrow.down.circle") { model.downloadWorkshopItem() }
                         .buttonStyle(.borderedProminent)
                 }
-                DisclosureGroup("Use SteamCMD instead") { steamCMD.padding(.top, 6) }
+            }
+            if let steamApp {
+                Text("Sign in to Steam with the account that owns Wallpaper Engine.")
+                    .foregroundStyle(.secondary)
+                DisclosureGroup("Manual download options") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("In Steam’s Console tab, press ⌘V and then Return. Return to Mirage when the download finishes.")
+                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 10) {
+                            Text(item.downloadCommand).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                            Spacer()
+                            Button("Copy & Open Steam") { openSteam(steamApp) }
+                        }
+                        DisclosureGroup("Use SteamCMD instead") { steamCMD.padding(.top, 6) }
+                    }.padding(.top, 6)
+                }
             } else {
                 steamCMD
             }

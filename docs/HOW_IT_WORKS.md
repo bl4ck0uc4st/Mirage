@@ -91,7 +91,9 @@ Coverage is checked per display by sampling a grid over the display's visible ar
 
 `Importer` expands dropped folders, recognizes Wallpaper Engine projects (`project.json`) and HTML folders, and copies everything into the library. GIF, animated PNG and WebP are re-encoded to H.264 with `AVAssetWriter`. Videos are probed with AVFoundation for size and length, and a thumbnail is written for each wallpaper. Regular files use name and size for duplicate detection. Identified Workshop projects use their item ID. Local web folders must be self-contained. Web project values from `general.properties` are passed as data through WebKit's JavaScript API. The listener gets initial values and later receives the changed controls. See [Wallpaper Engine's listener reference](https://docs.wallpaperengine.io/en/web/api/propertylistener.html).
 
-Discover scans common Steam and SteamCMD Workshop paths on demand. It parses numeric IDs from known Steam item URLs and uses a fixed app ID of 431960. Download handoffs copy a command for the user to review in Steam or Terminal. The application never executes a shell or receives the login.
+Discover checks common Steam and SteamCMD Workshop paths on demand. For a pasted Workshop link or an explicit download, it verifies Valve’s signature on Steam and passes the fixed Wallpaper Engine app ID `431960` and a validated decimal item ID as separate process arguments. It never invokes a shell or receives login details. URL events from other applications only open Discover.
+
+While tracking a download, the library checks new Workshop log entries for the requested item and verifies the project manifest on disk before offering **Add**. It reads at most 64 KiB of new log data per check. Tracking stops on completion, error, timeout, replacement or clearing the input. The background renderer never polls Steam. Manual download options remain available.
 
 ## Matching the macOS wallpaper
 

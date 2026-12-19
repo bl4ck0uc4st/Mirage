@@ -148,7 +148,9 @@ Select a wallpaper and press **⌘⌫**, or use **Remove from Library…** in th
 
 ## Steam Workshop wallpapers
 
-Paste an item link or ID into **Discover**. You can also paste the link in the library with ⌘V. Use **Add** for downloaded items or **Show in Library** for an existing import. If the files are elsewhere, click **Choose Folder** and point it at the project containing `project.json`. See the [Steam guide](../README.md#steam-workshop) for downloads through Steam or SteamCMD.
+Paste a Wallpaper Engine item link into **Discover** or press ⌘V in the library. Mirage checks your Mac for the project first. If it’s missing, Mirage requests the download through Steam. You can also type an ID and press Return or click **Download**. Sign in directly in Steam if prompted.
+
+When the project is ready, click **Add**. For an existing import, choose **Show in Library**. Clearing the field stops tracking progress in Mirage. Steam handles the transfer and can keep downloading after you close the library. If you use a custom Steam folder, click **Choose Folder** and select the folder containing `project.json`. See the [Steam guide](../README.md#steam-workshop) for manual alternatives.
 
 Use **Browse Workshop → Web Clocks** to find projects that display live time. Web content runs in WebKit and compatibility varies. Import only projects you trust. A Web project may fetch its own online content. Mirage skips external file references, and the wallpaper cannot click or type on your behalf.
 

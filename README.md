@@ -21,7 +21,7 @@ Set a video, photo, live web page or compatible Wallpaper Engine project behind 
 - **Every display.** Use one wallpaper everywhere or a different one on each screen.
 - **Looks right everywhere.** Mirage sets a matching still as your regular macOS wallpaper, so Mission Control, Space switches and the lock screen match.
 - **Shuffle.** Change wallpaper every 15 minutes up to once a day, from your favorites or the whole library.
-- **Steam Workshop.** Paste an item link or ID in Discover. Mirage finds local downloads and opens Steam for missing ones.
+- **Steam Workshop.** Paste an item link in Discover. Mirage finds local copies and asks Steam to download missing items.
 - **Clock and audio.** Use a web project’s own controls or add a clock and date to any wallpaper. Adjust sound per wallpaper, or mute everything from the sidebar.
 - **Grid and list views.** Find wallpapers by name, site, format, resolution or Workshop ID. Start a silent preview when you want one.
 - **Native playback.** The player uses AVFoundation for local movies and keeps the source file intact, including 4K and 8K HEVC. Smooth playback depends on your Mac, codec, bitrate and frame rate.
@@ -137,10 +137,10 @@ Check each site's license. Most allow personal use only.
 
 ### Steam Workshop
 
-1. Open **Discover → Browse Workshop** and choose **Video Wallpapers**, **Web Wallpapers** or **Web Clocks**. Paste an item link or numeric ID into Mirage.
-2. If it’s already downloaded, click **Add**. **Choose Folder** also accepts a project from a custom Steam library, a backup, or a complete `431960` folder.
-3. Otherwise click **Copy & Open Steam**, paste the displayed command into Steam’s Console tab and press Return. Use an account that owns Wallpaper Engine. Steam decides which items can download on your Mac. A [SteamCMD](https://developer.valvesoftware.com/wiki/SteamCMD) fallback is available. Mirage never asks for Steam credentials.
-4. Return to Mirage after the download finishes. It checks Steam’s folders again. Click **Add**, then select **Set as Wallpaper** if needed.
+1. Sign in to Steam with an account that owns Wallpaper Engine. Open **Discover → Browse Workshop** and choose a video or web wallpaper.
+2. Paste its link in Discover. Mirage checks for an existing copy and requests missing items through Steam. For a typed ID, press Return or click **Download**.
+3. When **Downloaded** appears, click **Add**. Use **Show in Library** for an existing import. **Choose Folder** also accepts a custom Steam library project or a complete `431960` folder.
+4. If Steam cannot start the download, expand **Manual download options** for the Steam console and [SteamCMD](https://developer.valvesoftware.com/wiki/SteamCMD) alternatives. Steam controls availability and handles sign-in.
 
 **What carries over** — Video files keep their original pixels and embedded tracks. Web projects use WebKit with the author’s [property callbacks](https://docs.wallpaperengine.io/en/web/api/propertylistener.html), including supported switches for clocks, dates and music. Imported Wallpaper Engine projects with audio controls start at 25% volume. Your usual movies and live previews start silent.
 

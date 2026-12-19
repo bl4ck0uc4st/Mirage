@@ -107,7 +107,7 @@ struct WorkshopProject: Identifiable, Sendable {
         return found.values.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
-    private static func read(item: WorkshopItem, folder: URL) -> WorkshopProject? {
+    static func read(item: WorkshopItem, folder: URL) -> WorkshopProject? {
         let file = folder.appendingPathComponent("project.json", isDirectory: false)
         guard let dir = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
               dir.isDirectory == true, dir.isSymbolicLink == false,

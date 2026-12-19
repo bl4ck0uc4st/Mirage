@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.1
+
+- Paste a Workshop link in Discover to start a download through Steam. Mirage checks for existing copies first and shows **Add** when the project is ready. Type an ID and press Return for the same result.
+- Keep manual Steam and SteamCMD instructions available if the download fails.
+
 ## 1.3
 
 - Share one native video player across desktop displays showing the same video. Keep separate display sizing and play the soundtrack once.

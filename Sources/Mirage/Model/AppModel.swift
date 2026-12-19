@@ -53,7 +53,17 @@ final class AppModel: ObservableObject {
     @Published var importProgress: ImportProgress?
     @Published var showAddWebsite = false
     @Published var websiteDraft = ""
-    @Published var workshopDraft = ""
+    @Published var workshopDraft = "" {
+        didSet {
+            if WorkshopItem(oldValue) != WorkshopItem(workshopDraft) {
+                workshopTask?.cancel()
+                workshopTask = nil
+                workshopStatus = .idle
+            }
+        }
+    }
+    @Published private(set) var workshopStatus: WorkshopStatus = .idle
+    private var workshopTask: Task<Void, Never>?
     @Published var showOnboarding = false
     @Published var pendingDeletion: Wallpaper?
     @Published var confirmingDeletion = false
@@ -358,12 +368,79 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Only direct edits in the Workshop field and explicit Paste actions can
+    /// automatically start a download. Opening a URL from another app cannot.
+    func editWorkshopDraft(_ value: String) {
+        let paste = WorkshopStatus.isBulkEntry(from: workshopDraft, to: value)
+        workshopDraft = value
+        if paste { downloadWorkshopItem() }
+    }
+
+    func downloadWorkshopItem() {
+        guard let item = WorkshopItem(workshopDraft), !workshopStatus.isBusy,
+              !library.wallpapers.contains(where: { $0.workshopID == item.id }) else { return }
+        workshopTask?.cancel()
+        workshopStatus = .checking
+        workshopTask = Task { @MainActor [weak self] in
+            // Coalesce successive text-field updates. A replacement paste cancels
+            // the old lookup before it can dispatch or publish a stale result.
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            let local = await WorkshopProject.scan()
+            guard let self, !Task.isCancelled else { return }
+            if let existing = local.first(where: { $0.item == item }) {
+                self.workshopStatus = .ready(existing)
+                return
+            }
+            guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.valvesoftware.steam") else {
+                self.workshopStatus = .failed("Install Steam or use one of the options below.")
+                return
+            }
+            self.workshopStatus = .waiting
+            do {
+                let ticket = try await SteamWorkshopClient.start(item, application: app)
+                let clock = ContinuousClock()
+                let start = clock.now
+                var acknowledged = false
+                while !Task.isCancelled {
+                    let status = await SteamWorkshopClient.status(ticket)
+                    guard !Task.isCancelled else { return }
+                    switch status {
+                    case .ready(let project):
+                        self.workshopStatus = .ready(project)
+                        return
+                    case .failed(let message):
+                        self.workshopStatus = .failed(message)
+                        return
+                    case .downloading:
+                        if !acknowledged { self.workshopStatus = .downloading }
+                        acknowledged = true
+                    case .waiting:
+                        break
+                    }
+                    let elapsed = start.duration(to: clock.now)
+                    if elapsed > .seconds(acknowledged ? 1800 : 90) {
+                        self.workshopStatus = .failed("Still waiting for the project. Check Steam, then click Refresh or choose the downloaded folder.")
+                        return
+                    }
+                    try await Task.sleep(for: .seconds(elapsed > .seconds(30) ? 3 : 1))
+                }
+            } catch let error as SteamWorkshopClient.ClientError {
+                guard !Task.isCancelled else { return }
+                self.workshopStatus = .failed(error.localizedDescription)
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.workshopStatus = .failed("Mirage couldn’t start the download. Open Steam and sign in, then try again.")
+            }
+        }
+    }
+
     /// A Workshop page is an item to import, never the wallpaper itself.
-    private func openWorkshop(_ text: String) -> Bool {
+    private func openWorkshop(_ text: String, pasted: Bool = false) -> Bool {
         guard let item = WorkshopItem(text) else { return false }
         workshopDraft = item.url.absoluteString
         sidebar = .discover
         AppDelegate.shared?.showLibrary()
+        if pasted { downloadWorkshopItem() }
         return true
     }
 
@@ -410,13 +487,13 @@ final class AppModel: ObservableObject {
             let files = urls.filter { $0.isFileURL }
             if !files.isEmpty {
                 importFiles(files)
-            } else if let link = urls.first {
+            } else if let link = urls.first, !openWorkshop(link.absoluteString, pasted: true) {
                 handleLink(link)
             }
             return
         }
         guard let text = pasteboard.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !openWorkshop(text) else { return }
+              !openWorkshop(text, pasted: true) else { return }
         if let url = URL(string: text), let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
             handleLink(url)
         }
