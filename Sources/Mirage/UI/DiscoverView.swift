@@ -7,84 +7,38 @@ struct DiscoverView: View {
     private let columns = [GridItem(.adaptive(minimum: 270, maximum: 440), spacing: 16, alignment: .top)]
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 30) {
-                DiscoverHero()
-                DownloadsPanel()
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("Where to find live wallpapers")
-                        .font(.system(size: 18, weight: .semibold))
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
-                        ForEach(WallpaperSource.all) { source in
-                            SourceCard(source: source)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    WorkshopPanel().id("workshop")
+                    DownloadsPanel()
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("More wallpaper sites")
+                            .font(.system(size: 18, weight: .semibold))
+                        Text("Download a video from the creator’s site, then drag it into Mirage.")
+                            .font(.callout).foregroundStyle(.secondary)
+                        LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
+                            ForEach(WallpaperSource.all) { source in
+                                SourceCard(source: source)
+                            }
                         }
                     }
+                    TipsPanel()
                 }
-                TipsPanel()
+                .padding(.horizontal, 24)
+                .padding(.vertical, 20)
+                .frame(maxWidth: 1120, alignment: .leading)
+                .frame(maxWidth: .infinity)
             }
-            .padding(28)
-            .frame(maxWidth: 1120, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            .onChange(of: model.workshopDraft) { _, value in
+                if WorkshopItem(value) != nil { proxy.scrollTo("workshop", anchor: .top) }
+            }
         }
         .navigationTitle("Discover")
         .task { @MainActor in
             if Pref.bool(Pref.hasScannedDownloads) && model.downloadsState == .idle {
                 model.scanDownloads()
             }
-        }
-    }
-}
-
-private struct DiscoverHero: View {
-    var body: some View {
-        ZStack(alignment: .leading) {
-            Theme.brand
-            // Soft light blobs for depth.
-            Circle()
-                .fill(Color.white.opacity(0.16))
-                .frame(width: 260, height: 260)
-                .blur(radius: 30)
-                .offset(x: 520, y: -70)
-            Circle()
-                .fill(Color.white.opacity(0.10))
-                .frame(width: 200, height: 200)
-                .blur(radius: 24)
-                .offset(x: 360, y: 80)
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Get live wallpapers from anywhere")
-                    .font(.system(size: 26, weight: .bold))
-                Text("Download an MP4 from any site below, then drop it into Mirage. Everything stays on your Mac and plays offline.")
-                    .font(.system(size: 14))
-                    .opacity(0.9)
-                    .frame(maxWidth: 520, alignment: .leading)
-                HStack(spacing: 18) {
-                    HeroStep(number: 1, text: "Pick a site")
-                    HeroStep(number: 2, text: "Download the MP4")
-                    HeroStep(number: 3, text: "Drop it here")
-                }
-                .padding(.top, 6)
-            }
-            .foregroundStyle(Color.white)
-            .padding(28)
-        }
-        .frame(height: 196)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .shadow(color: Color(red: 0.5, green: 0.3, blue: 0.9).opacity(0.25), radius: 18, x: 0, y: 10)
-    }
-}
-
-private struct HeroStep: View {
-    let number: Int
-    let text: String
-
-    var body: some View {
-        HStack(spacing: 7) {
-            Text("\(number)")
-                .font(.system(size: 11, weight: .bold))
-                .frame(width: 20, height: 20)
-                .background(Circle().fill(Color.white.opacity(0.25)))
-            Text(text)
-                .font(.system(size: 12.5, weight: .medium))
         }
     }
 }
@@ -97,7 +51,7 @@ private struct DownloadsPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Label("From your Downloads", systemImage: "arrow.down.circle.fill")
+                Label("Downloads", systemImage: "arrow.down.circle.fill")
                     .font(.system(size: 18, weight: .semibold))
                     .symbolRenderingMode(.hierarchical)
                 Spacer()
@@ -109,23 +63,24 @@ private struct DownloadsPanel: View {
                         model.importFiles(model.downloads.map { $0.url })
                     }
                     .buttonStyle(.borderedProminent)
+                    .disabled(model.importProgress != nil || model.downloadsState == .scanning)
                 }
                 Button(model.downloadsState == .idle ? "Look in Downloads" : "Refresh") {
                     model.scanDownloads()
                 }
+                .disabled(model.downloadsState == .scanning)
             }
             panelBody
         }
-        .padding(18)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.primary.opacity(0.04)))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+        .padding(16)
+        .miragePanel()
     }
 
     @ViewBuilder
     private var panelBody: some View {
         switch model.downloadsState {
         case .idle:
-            Text("Mirage can spot wallpapers you've downloaded in the last two months (MP4, MOV, WebM, GIF) and add them in one click. macOS will ask once for access to Downloads.")
+            Text("Find videos and GIFs downloaded in the last two months. macOS may ask for access to Downloads.")
                 .font(.callout)
                 .foregroundStyle(Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -146,7 +101,7 @@ private struct DownloadsPanel: View {
                     .foregroundStyle(Color.secondary)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .top, spacing: 14) {
+                    LazyHStack(alignment: .top, spacing: 14) {
                         ForEach(model.downloads) { candidate in
                             DownloadTile(candidate: candidate)
                         }
@@ -165,42 +120,51 @@ private struct DownloadTile: View {
     @LocalState private var hovering = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Color.black
-                .frame(width: 184, height: 104)
-                .overlay {
-                    if let thumbnail {
-                        Image(nsImage: thumbnail).resizable().scaledToFill()
-                    } else {
-                        Image(systemName: "film").font(.system(size: 20)).foregroundStyle(Color.secondary)
-                    }
-                }
-                .overlay {
-                    if hovering {
-                        ZStack {
-                            Color.black.opacity(0.35)
-                            Image(systemName: "plus.circle.fill")
-                                .font(.system(size: 30))
-                                .foregroundStyle(Color.white)
+        Button {
+            model.importFiles([candidate.url])
+        } label: {
+            VStack(alignment: .leading, spacing: 7) {
+                Color.black
+                    .frame(width: 184, height: 104)
+                    .overlay {
+                        if let thumbnail {
+                            Image(nsImage: thumbnail).resizable().scaledToFill()
+                        } else {
+                            Image(systemName: "film").font(.system(size: 20)).foregroundStyle(Color.secondary)
                         }
                     }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
-                .onTapGesture { model.importFiles([candidate.url]) }
-                .onHover { hovering = $0 }
-                .help("Add to Mirage")
-            Text(candidate.name)
-                .font(.system(size: 12, weight: .medium))
-                .lineLimit(1)
-            Text(detail)
-                .font(.system(size: 10.5))
-                .foregroundStyle(Color.secondary)
+                    .overlay {
+                        if hovering {
+                            ZStack {
+                                Color.black.opacity(0.35)
+                                Image(systemName: "plus.circle.fill")
+                                    .font(.system(size: 30))
+                                    .foregroundStyle(Color.white)
+                            }
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
+                Text(candidate.name)
+                    .font(.system(size: 12, weight: .medium))
+                    .lineLimit(1)
+                Text(detail)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Color.secondary)
+            }
+            .frame(width: 184, alignment: .leading)
         }
-        .frame(width: 184, alignment: .leading)
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help("Add to Mirage")
+        .accessibilityLabel("Add \(candidate.name) to Mirage")
+        .disabled(model.importProgress != nil)
         .task(id: candidate.url) { @MainActor in
-            thumbnail = await QuickThumbnail.image(for: candidate.url, size: CGSize(width: 368, height: 208))
+            let image = await QuickThumbnail.image(for: candidate.url, size: CGSize(width: 184, height: 104))
+            guard !Task.isCancelled else { return }
+            thumbnail = image
         }
+        .onDisappear { thumbnail = nil }
     }
 
     private var detail: String {
@@ -216,6 +180,7 @@ private struct DownloadTile: View {
 private struct SourceCard: View {
     let source: WallpaperSource
     @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @LocalState private var hovering = false
 
     var body: some View {
@@ -258,13 +223,12 @@ private struct SourceCard: View {
             }
             .padding(15)
             .frame(maxWidth: .infinity, alignment: .topLeading)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.primary.opacity(hovering ? 0.075 : 0.04)))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(hovering ? 0.14 : 0.08)))
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .miragePanel(hovering: hovering)
+            .contentShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .animation(.easeOut(duration: 0.12), value: hovering)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
         .help("Open \(source.host) in your browser")
     }
 }
@@ -281,13 +245,13 @@ private struct TipsPanel: View {
                     TipRow(symbol: "checkmark.shield.fill", color: Color.green, title: "Skip the fake buttons",
                         text: "Wallpaper sites run ads that look like download buttons. A real wallpaper ends in .mp4, .mov, .webm or .gif. Never open a .dmg, .pkg or .app from them.")
                     TipRow(symbol: "4k.tv.fill", color: Color.blue, title: "Pick the right size",
-                        text: "Choose the resolution closest to your display. 4K looks sharp on Retina screens; 1080p is lighter on battery.")
+                        text: "For 4K or 8K, download the original video. Mirage keeps the source resolution when you import it.")
                 }
                 GridRow {
                     TipRow(symbol: "cursorarrow.click.2", color: Color.purple, title: "Open With → Mirage",
                         text: "Right-click a downloaded video in Finder and choose Open With → Mirage, or drop it on the Dock icon.")
                     TipRow(symbol: "folder.fill", color: Color.orange, title: "Wallpaper Engine folders",
-                        text: "Drop the folder that contains project.json. Video and web wallpapers work; scene wallpapers only run inside Wallpaper Engine.")
+                        text: "Drop the folder containing project.json. Web projects can run scripts, so choose creators you trust.")
                 }
             }
         }

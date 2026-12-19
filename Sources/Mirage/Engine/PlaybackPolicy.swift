@@ -56,6 +56,21 @@ enum PlaybackPolicy {
         if inputs.pauseWhenCovered && covered { return false }
         return true
     }
+
+    /// Give each wallpaper's soundtrack to its first *playing* screen. A covered
+    /// primary display must not silence the same wallpaper on a visible display.
+    static func audioOwners(_ inputs: PolicyInputs, screenOrder: [String],
+                            assignments: DisplayAssignments, covered: Set<String>) -> Set<String> {
+        guard globalPauseReason(inputs) == nil else { return [] }
+        var claimed = Set<UUID>()
+        var owners = Set<String>()
+        for key in screenOrder {
+            guard !inputs.pauseWhenCovered || !covered.contains(key),
+                  let id = assignments.wallpaperID(for: key), claimed.insert(id).inserted else { continue }
+            owners.insert(key)
+        }
+        return owners
+    }
 }
 
 enum Coverage {
@@ -64,6 +79,7 @@ enum Coverage {
         guard area.width > 0, area.height > 0, columns > 0, rows > 0 else { return 0 }
         let relevant = windows.filter { $0.intersects(area) }
         guard !relevant.isEmpty else { return 0 }
+        if relevant.contains(where: { $0.contains(area) }) { return 1 }
         var hits = 0
         for row in 0..<rows {
             let y = area.minY + (CGFloat(row) + 0.5) * area.height / CGFloat(rows)

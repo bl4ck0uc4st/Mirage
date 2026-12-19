@@ -53,6 +53,7 @@ final class AppModel: ObservableObject {
     @Published var importProgress: ImportProgress?
     @Published var showAddWebsite = false
     @Published var websiteDraft = ""
+    @Published var workshopDraft = ""
     @Published var showOnboarding = false
     @Published var pendingDeletion: Wallpaper?
     @Published var confirmingDeletion = false
@@ -108,6 +109,9 @@ final class AppModel: ObservableObject {
                 $0.name.localizedCaseInsensitiveContains(query)
                     || ($0.sourceHost?.localizedCaseInsensitiveContains(query) ?? false)
                     || $0.formatLabel.localizedCaseInsensitiveContains(query)
+                    || ($0.qualityBadge?.localizedCaseInsensitiveContains(query) ?? false)
+                    || ($0.workshopID.map { "Steam Workshop \($0)".localizedCaseInsensitiveContains(query) } ?? false)
+                    || (($0.hasAudio == true || $0.soundtrackName != nil) && "Audio".localizedCaseInsensitiveContains(query))
             }
         }
         switch sort {
@@ -183,8 +187,15 @@ final class AppModel: ObservableObject {
         saveTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 700_000_000)
             guard !Task.isCancelled else { return }
-            self?.library.save()
+            self?.flushPendingSave()
         }
+    }
+
+    func flushPendingSave() {
+        guard let task = saveTask else { return }
+        task.cancel()
+        saveTask = nil
+        library.save()
     }
 
     func requestDelete(_ wallpaper: Wallpaper) {
@@ -233,16 +244,28 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func importFiles(_ urls: [URL], sourceURL: String? = nil) {
+    func importFiles(_ urls: [URL]) {
+        importFiles(urls, download: nil)
+    }
+
+    private func importFiles(_ urls: [URL], download: URL?) {
         guard !urls.isEmpty else { return }
         activeImports += 1
         importProgress = ImportProgress(done: 0, total: urls.count, message: "Adding wallpapers…")
         let paths = library.paths
         let existing = library.importSignatures
         Task { @MainActor in
-            let outcome = await Importer.run(urls, paths: paths, existing: existing, sourceURL: sourceURL) { done, total in
+            let outcome = await Importer.run(urls, paths: paths, existing: existing, sourceURL: download?.absoluteString) { done, total in
                 Task { @MainActor in
                     AppModel.shared.reportProgress(done: done, total: total)
+                }
+            }
+            // Importer.download creates one private scratch directory per direct download.
+            if download != nil, let local = urls.first {
+                let folder = local.deletingLastPathComponent().resolvingSymlinksInPath()
+                if UUID(uuidString: folder.lastPathComponent) != nil,
+                   folder.deletingLastPathComponent().path == FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path {
+                    try? FileManager.default.removeItem(at: folder)
                 }
             }
             self.activeImports -= 1
@@ -260,19 +283,27 @@ final class AppModel: ObservableObject {
     private func finishImport(_ outcome: ImportOutcome) {
         if !outcome.added.isEmpty {
             library.add(outcome.added)
+            if let item = WorkshopItem(workshopDraft), outcome.added.contains(where: { $0.workshopID == item.id }) {
+                workshopDraft = ""
+            }
             for wallpaper in outcome.added { library.bumpThumbnail(wallpaper.id) }
             selectedID = outcome.added.last?.id
-            if sidebar == .settings { sidebar = .all }
+            searchText = ""
+            if sidebar == .settings || sidebar == .discover || !visibleWallpapers.contains(where: { $0.id == selectedID }) {
+                sidebar = .all
+            }
             downloads.removeAll { candidate in
                 outcome.added.contains { $0.originalFileName == candidate.url.lastPathComponent }
             }
         }
 
-        if desktop.assignments.isEmpty, let first = outcome.added.first {
+        if desktop.assignments.isEmpty, let first = outcome.added.first, !first.isSceneMedia {
             // First wallpaper ever: show it right away.
             apply(first)
+        } else if outcome.added.count == 1, outcome.added.first?.isSceneMedia == true {
+            showToast("Added the scene’s background media. Review it before setting it.", symbol: "photo.on.rectangle")
         } else if outcome.added.count == 1, let only = outcome.added.first {
-            showToast("Added “\(only.name)”, double-click to set it", symbol: "plus.circle.fill")
+            showToast("Added “\(only.name)” to your library", symbol: "plus.circle.fill")
         } else if outcome.added.count > 1 {
             showToast("Added \(outcome.added.count) wallpapers", symbol: "plus.circle.fill")
         } else if outcome.duplicates > 0 && outcome.failures.isEmpty {
@@ -327,10 +358,23 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// A web link: download it if it points straight at a video, otherwise offer it as a website wallpaper.
+    /// A Workshop page is an item to import, never the wallpaper itself.
+    private func openWorkshop(_ text: String) -> Bool {
+        guard let item = WorkshopItem(text) else { return false }
+        workshopDraft = item.url.absoluteString
+        sidebar = .discover
+        AppDelegate.shared?.showLibrary()
+        return true
+    }
+
     func handleLink(_ url: URL) {
         if url.isFileURL {
             enqueueDrop(url)
+            return
+        }
+        guard !openWorkshop(url.absoluteString) else { return }
+        guard ["https", "http"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else {
+            showToast("Use a file, web address or Steam Workshop link.", isError: true)
             return
         }
         if Importer.linkDownloadExtensions.contains(url.pathExtension.lowercased()) {
@@ -349,7 +393,7 @@ final class AppModel: ObservableObject {
             do {
                 let local = try await Importer.download(url)
                 self.activeImports -= 1
-                self.importFiles([local], sourceURL: url.absoluteString)
+                self.importFiles([local], download: url)
             } catch {
                 self.activeImports -= 1
                 if self.activeImports == 0 { self.importProgress = nil }
@@ -371,8 +415,9 @@ final class AppModel: ObservableObject {
             }
             return
         }
-        if let text = pasteboard.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
-           let url = URL(string: text), let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
+        guard let text = pasteboard.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !openWorkshop(text) else { return }
+        if let url = URL(string: text), let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
             handleLink(url)
         }
     }
@@ -383,6 +428,7 @@ final class AppModel: ObservableObject {
     func addWebsite(_ raw: String) -> Bool {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return false }
+        if openWorkshop(text) { return true }
         if !text.contains("://") { text = "https://" + text }
         guard let url = URL(string: text),
               let scheme = url.scheme?.lowercased(),

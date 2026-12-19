@@ -8,6 +8,7 @@ let package = Package(
         .executableTarget(
             name: "Mirage",
             path: "Sources/Mirage"
-        )
+        ),
+        .testTarget(name: "MirageTests", dependencies: ["Mirage"])
     ]
 )

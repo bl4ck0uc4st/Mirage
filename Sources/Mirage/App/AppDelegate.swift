@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     static private(set) var shared: AppDelegate?
 
     private var libraryWindow: NSWindow?
+    private var handoffTimeout: Timer?
     private var model: AppModel { AppModel.shared }
 
     static func main() {
@@ -32,10 +33,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         LoginItem.moveToEngine()
         model.start()
         if launchedAtLogin {
-            // Left over from Mirage 1.0, which opened at login. model.start() has asked macOS to
-            // start the engine, which plays the wallpaper on its own; give that a moment, then quit.
+            // A legacy login entry opened the library. Quit once the engine handoff completes.
             Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
                 NSApp.terminate(nil)
             }
             return
@@ -51,6 +50,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Closing the window quits the app. The wallpaper keeps playing in Mirage Engine.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        model.flushPendingSave()
+        guard !model.desktop.assignments.isEmpty, EngineLink.launchPending else {
+            return .terminateNow
+        }
+        guard handoffTimeout == nil else { return .terminateLater }
+        EngineLink.launchDidFinish = { [weak self] in self?.finishHandoff() }
+        // Never hold Quit indefinitely if Launch Services stops responding.
+        let timer = Timer(timeInterval: 3, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.finishHandoff() }
+        }
+        handoffTimeout = timer
+        RunLoop.main.add(timer, forMode: .modalPanel)
+        RunLoop.main.add(timer, forMode: .common)
+        return .terminateLater
+    }
+
+    private func finishHandoff() {
+        guard let timer = handoffTimeout else { return }
+        timer.invalidate()
+        handoffTimeout = nil
+        EngineLink.launchDidFinish = nil
+        NSApp.reply(toApplicationShouldTerminate: true)
     }
 
     /// Open With → Mirage, drops on the Dock icon, and `open -a Mirage file.mp4`.

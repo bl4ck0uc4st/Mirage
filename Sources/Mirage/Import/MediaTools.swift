@@ -22,6 +22,7 @@ struct VideoInfo: Sendable {
     var duration: Double
     var width: Int
     var height: Int
+    var hasAudio = false
 }
 
 /// File work that runs off the main thread: probing, thumbnails, GIF conversion.
@@ -30,18 +31,22 @@ enum MediaTools {
 
     static func videoInfo(_ url: URL) async throws -> VideoInfo {
         let asset = AVURLAsset(url: url)
-        guard try await asset.load(.isPlayable) else {
+        let (playable, length, tracks) = try await asset.load(.isPlayable, .duration, .tracks)
+        guard playable else {
             throw MediaError.unsupported("macOS can't play this video's codec. Try the MP4 (H.264 or HEVC) version.")
         }
-        let duration = try await asset.load(.duration).seconds
-        guard let track = try await asset.loadTracks(withMediaType: .video).first else {
+        guard length.seconds.isFinite, length.seconds > 0 else {
+            throw MediaError.unreadable("The video has no playable duration.")
+        }
+        guard let track = tracks.first(where: { $0.mediaType == .video }) else {
             throw MediaError.unreadable("This file has no video in it.")
         }
         let (size, transform) = try await track.load(.naturalSize, .preferredTransform)
         let rect = CGRect(origin: .zero, size: size).applying(transform)
-        return VideoInfo(duration: duration.isFinite ? duration : 0,
+        return VideoInfo(duration: length.seconds,
                          width: Int(abs(rect.width).rounded()),
-                         height: Int(abs(rect.height).rounded()))
+                         height: Int(abs(rect.height).rounded()),
+                         hasAudio: tracks.contains(where: { $0.mediaType == .audio }))
     }
 
     /// Writes one frame as JPEG. `maxPixel` limits the longest side; nil keeps full resolution.
@@ -56,7 +61,9 @@ enum MediaTools {
         generator.requestedTimeToleranceBefore = tolerance
         generator.requestedTimeToleranceAfter = tolerance
         let time = CMTime(seconds: max(0, seconds), preferredTimescale: 600)
+        try Task.checkCancellation()
         let (image, _) = try await generator.image(at: time)
+        try Task.checkCancellation()
         try writeJPEG(image, to: destination, quality: maxPixel == nil ? 0.92 : 0.82, maxPixel: nil)
     }
 
@@ -126,11 +133,12 @@ enum MediaTools {
     /// GIFs are decoded by the CPU every frame and can use gigabytes of memory at desktop size.
     /// Converting once to H.264 lets the video decoder do the work instead.
     static func convertAnimatedImageToVideo(_ url: URL, to destination: URL) async throws -> VideoInfo {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+        let decoding = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, decoding) else {
             throw MediaError.unreadable("Mirage couldn't read this animation.")
         }
         let count = CGImageSourceGetCount(source)
-        guard count > 1, let first = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+        guard count > 1, let first = CGImageSourceCreateImageAtIndex(source, 0, decoding) else {
             throw MediaError.unreadable("This file has only one frame.")
         }
 
@@ -182,11 +190,15 @@ enum MediaTools {
         var time = CMTime.zero
 
         for index in 0..<count {
-            guard let frame = CGImageSourceCreateImageAtIndex(source, index, nil) else { continue }
-            let delay = frameDelay(source, index)
+            try Task.checkCancellation()
             while !input.isReadyForMoreMediaData {
+                guard writer.status == .writing else {
+                    throw MediaError.conversionFailed(writer.error?.localizedDescription ?? "The video converter stopped.")
+                }
                 try await Task.sleep(nanoseconds: 3_000_000)
             }
+            guard let frame = CGImageSourceCreateImageAtIndex(source, index, decoding) else { continue }
+            let delay = frameDelay(source, index)
             guard let pool = adaptor.pixelBufferPool else {
                 throw MediaError.conversionFailed("The video converter ran out of memory.")
             }

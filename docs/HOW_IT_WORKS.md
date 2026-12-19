@@ -27,7 +27,7 @@ Keeping the player separate means the library UI, thumbnails and previews are go
 
 Shared files live in `~/Library/Application Support/Mirage`:
 
-- `library.json`: every wallpaper and its options (fill, speed, sound). Only the window app writes it. The engine opens it read-only (`LibraryStore(readOnly: true)`).
+- `library.json`: every wallpaper and its options (scaling, speed, sound, optional native clock and web project switches). Only the window app writes it. The engine opens it read-only (`LibraryStore(readOnly: true)`).
 - `state.json`: which wallpaper is on which display and whether you paused. Both apps write it, always as a whole file with an atomic write.
 
 After writing, the writer posts a distributed notification (`EngineLink.Message`):
@@ -36,12 +36,13 @@ After writing, the writer posts a distributed notification (`EngineLink.Message`
 | --- | --- | --- |
 | `stateChanged` | both | `state.json` changed; read it again |
 | `libraryChanged` | window | `library.json` was saved |
+| `thumbnailChanged` | engine | New web artwork is ready to display in the library |
 | `prefsChanged` | window | A setting the engine uses changed; the new values come with the message |
 | `optionsChanged` | window | Live slider changes (fill, speed, sound) before the library is saved |
 | `statusRequest` | window | Asks the engine to report |
 | `status` | engine | Playing, or paused and why; `running: false` when it quits |
 
-The window starts the engine with `NSWorkspace.openApplication` whenever something is assigned. Because what should play is in `state.json`, the engine picks it up whenever it starts, so nothing is lost if a message arrives before it's ready. When nothing is assigned, the engine quits.
+The window starts the engine with `NSWorkspace.openApplication` whenever something is assigned. Because what should play is in `state.json`, the engine picks it up whenever it starts, so nothing is lost if a message arrives before it's ready. If the window closes while the engine launches, the app briefly waits for the launch to finish. After the last assignment is removed, the engine rechecks state before exiting to handle quick Off → Set changes.
 
 Settings are ordinary `UserDefaults` in the window app's domain. The engine adds that domain to its search list (`UserDefaults.standard.addSuite(named:)`), and uses the values sent with `prefsChanged` in the meantime.
 
@@ -53,9 +54,13 @@ Settings are ordinary `UserDefaults` in the window app's domain. The engine adds
 
 Renderers (`Engine/Renderers.swift`):
 
-- **Video:** `AVQueuePlayer` with `AVPlayerLooper` into an `AVPlayerLayer`. Hardware decoded and gapless. The player doesn't keep the display awake.
+- **Video:** `AVQueuePlayer` with `AVPlayerLooper` into an `AVPlayerLayer`. The renderer loads duration asynchronously, plays the original local asset and never sets a lower resolution or bandwidth preference. The player doesn't keep the display awake.
 - **Image:** a `CALayer` with the image decoded once at up to 8K.
-- **Web:** `WKWebView` for websites, HTML folders and WebM (through a small player page). A paused page is swapped for a snapshot so WebKit can throttle it.
+- **Web:** `WKWebView` for websites, HTML folders and WebM (through a small player page). A paused page suspends media and receives the project's pause callback. After a delay, a snapshot can replace the view so WebKit can throttle it. A cancelled transition skips the capture.
+- **Clock** uses two native text labels with a minute-boundary timer. Pausing, turning the overlay off or removing the renderer cancels the timer. There is no video compositing or re-encoding step.
+- **Audio** follows the first playing display per wallpaper. Embedded video audio goes through AVFoundation. For web projects, a script applies master volume to HTML media and Web Audio outputs. A single separate soundtrack uses a looping audio player only when audible.
+
+The library uses static, size-appropriate previews. An actor decodes thumbnails serially with ImageIO and keeps an NSCache with a 24 MiB cost target and 64 entries. Opening the inspector alone never starts another video player. The optional live preview is released when occluded or dismissed.
 
 ## When it pauses
 
@@ -72,7 +77,9 @@ Coverage is checked per display by sampling a grid over the display's visible ar
 
 ## Importing
 
-`Importer` expands dropped folders, recognizes Wallpaper Engine projects (`project.json`) and HTML folders, and copies everything into the library. GIF, animated PNG and WebP are re-encoded to H.264 with `AVAssetWriter`. Videos are probed with AVFoundation for size and length, and a thumbnail is written for each wallpaper. Duplicates are skipped by file name and size.
+`Importer` expands dropped folders, recognizes Wallpaper Engine projects (`project.json`) and HTML folders, and copies everything into the library. GIF, animated PNG and WebP are re-encoded to H.264 with `AVAssetWriter`. Videos are probed with AVFoundation for size and length, and a thumbnail is written for each wallpaper. Regular files use name and size for duplicate detection. Identified Workshop projects use their item ID. Local web folders must be self-contained. Web project values from `general.properties` are passed as data through WebKit's JavaScript API. The listener gets initial values and later receives the changed controls. See [Wallpaper Engine's listener reference](https://docs.wallpaperengine.io/en/web/api/propertylistener.html).
+
+Discover scans common Steam and SteamCMD Workshop paths on demand. It parses numeric IDs from known Steam item URLs and uses a fixed app ID of 431960. Download handoffs copy a command for the user to review in Steam or Terminal. The application never executes a shell or receives the login.
 
 ## Matching the macOS wallpaper
 
@@ -80,6 +87,6 @@ When enabled, the engine grabs a full-resolution frame half a second into the vi
 
 ## Building
 
-`build.sh` runs `swift build`, assembles both bundles, and signs them ad hoc (the engine first, then the app around it). `--install` also stops any running copy of either app, copies the result to `/Applications` and opens it. GitHub Actions runs the same script on macOS for every push.
+`build.sh` runs `swift build`, assembles both bundles, and signs them ad hoc (the engine first, then the app around it). `--install` also stops any running copy of either app, copies the result to `/Applications` and opens it. Run `swift test --disable-xctest` with the Swift Testing framework. GitHub Actions builds the bundle on main and pull requests. Optional hardware checks use two silent, one-second landscape HEVC movies named `probe-4k-hevc.mov` and `probe-8k-hevc.mov` in a directory specified by `MIRAGE_MEDIA_FIXTURES`. They compare source and copy, validate stills, check AVPlayerLayer presentation size and looping, and verify embedded audio detection.
 
 The views avoid SwiftUI's macro-based `@State` (it uses a small `LocalState` wrapper instead), so the project builds with the Command Line Tools alone, without the full Xcode app.

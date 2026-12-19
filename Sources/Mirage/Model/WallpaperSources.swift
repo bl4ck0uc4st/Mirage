@@ -86,13 +86,12 @@ struct WallpaperSource: Identifiable {
             symbol: "camera.aperture",
             colors: [Color(red: 0.05, green: 0.62, blue: 0.55), Color(red: 0.10, green: 0.35, blue: 0.40)]
         ),
-        WallpaperSource(
-            name: "Wallpaper Engine Workshop",
-            url: URL(string: "https://steamcommunity.com/app/431960/workshop/")!,
-            blurb: "Subscribe won't download anything on a Mac. Own Wallpaper Engine? Fetch Video items with SteamCMD (see README), then drop the folder here.",
-            tags: ["Needs Wallpaper Engine", "Video & web only"],
-            symbol: "gearshape.2.fill",
-            colors: [Color(red: 0.16, green: 0.22, blue: 0.36), Color(red: 0.24, green: 0.45, blue: 0.70)]
-        ),
     ]
+
+    private static let workshop = "https://steamcommunity.com/workshop/browse/?appid=431960&requiredtags%5B%5D="
+    static let workshopVideos = URL(string: workshop + "Video")!
+    static let workshopWeb = URL(string: workshop + "Web")!
+    static let workshopClocks = URL(string: workshop + "Web&searchtext=clock")!
+    static let steamCMDGuide = URL(string: "https://developer.valvesoftware.com/wiki/SteamCMD")!
+    static let steamCMDArchive = URL(string: "https://steamcdn-a.akamaihd.net/client/installer/steamcmd_osx.tar.gz")!
 }

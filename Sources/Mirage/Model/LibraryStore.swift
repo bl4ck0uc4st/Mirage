@@ -95,6 +95,13 @@ final class LibraryStore: ObservableObject {
         return paths.media.appendingPathComponent(storedName)
     }
 
+    func soundtrackURL(for wallpaper: Wallpaper) -> URL? {
+        guard let file = wallpaper.soundtrackName,
+              file.hasPrefix(wallpaper.id.uuidString + ".soundtrack."),
+              !file.contains("/") else { return nil }
+        return paths.media.appendingPathComponent(file)
+    }
+
     func mediaSource(for wallpaper: Wallpaper) -> MediaSource? {
         switch wallpaper.kind {
         case .video:
@@ -142,6 +149,7 @@ final class LibraryStore: ObservableObject {
         if item.kind == .webVideo, let page = item.entryFile {
             try? fileManager.removeItem(at: paths.media.appendingPathComponent(page))
         }
+        if let audio = soundtrackURL(for: item) { try? fileManager.removeItem(at: audio) }
         try? fileManager.removeItem(at: paths.thumbnail(for: id))
         try? fileManager.removeItem(at: paths.still(for: id))
     }
@@ -158,9 +166,20 @@ final class LibraryStore: ObservableObject {
               let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
         Task { @MainActor [weak self] in
             let saved = await Task.detached(priority: .utility) { () -> Bool in
-                (try? MediaTools.writeJPEG(cgImage, to: destination, quality: 0.82, maxPixel: 960)) != nil
+                let staging = destination.deletingLastPathComponent().appendingPathComponent(".\(UUID()).jpg")
+                defer { try? FileManager.default.removeItem(at: staging) }
+                do {
+                    try MediaTools.writeJPEG(cgImage, to: staging, quality: 0.82, maxPixel: 960)
+                    try FileManager.default.moveItem(at: staging, to: destination)
+                    return true
+                } catch { return false }
             }.value
-            if saved { self?.bumpThumbnail(id) }
+            guard saved, let self else { return }
+            if self.readOnly {
+                EngineLink.post(.thumbnailChanged, ["id": id.uuidString])
+            } else {
+                self.bumpThumbnail(id)
+            }
         }
     }
 

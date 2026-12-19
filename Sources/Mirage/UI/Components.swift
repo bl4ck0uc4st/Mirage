@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import QuickLookThumbnailing
 import SwiftUI
 
@@ -50,6 +51,26 @@ enum Theme {
     )
 }
 
+extension View {
+    /// Adapts to the window appearance and the user's Increase Contrast setting.
+    func miragePanel(hovering: Bool = false) -> some View {
+        modifier(MiragePanel(hovering: hovering))
+    }
+}
+
+private struct MiragePanel: ViewModifier {
+    @Environment(\.colorSchemeContrast) private var contrast
+    let hovering: Bool
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
+        let outline = contrast == .increased ? 0.4 : (hovering ? 0.16 : 0.09)
+        content
+            .background(shape.fill(Color.primary.opacity(hovering ? 0.075 : 0.04)))
+            .overlay(shape.strokeBorder(Color.primary.opacity(outline)).allowsHitTesting(false))
+    }
+}
+
 extension PlaybackStatus {
     var tint: Color {
         switch self {
@@ -72,13 +93,14 @@ struct Pill: View {
                 Circle().fill(dot).frame(width: 6, height: 6)
             }
             Text(text)
-                .font(.system(size: 10, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold))
                 .monospacedDigit()
+                .lineLimit(1)
         }
         .padding(.horizontal, 7)
         .padding(.vertical, 3)
         .foregroundStyle(Color.white)
-        .background(Capsule().fill(Color.black.opacity(0.5)))
+        .background(Capsule().fill(Color.black.opacity(0.72)))
         .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
     }
 }
@@ -88,10 +110,10 @@ struct TagChip: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 10.5, weight: .medium))
+            .font(.system(size: 11, weight: .medium))
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
-            .foregroundStyle(Color.secondary)
+            .foregroundStyle(Color.primary)
             .background(Capsule().fill(Color.primary.opacity(0.07)))
     }
 }
@@ -107,6 +129,8 @@ struct StatusChip: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
         .background(Capsule().fill(Color.primary.opacity(0.07)))
+        .help(status.label)
+        .accessibilityLabel(status.label)
     }
 }
 
@@ -117,9 +141,10 @@ struct SectionHeader: View {
 
     var body: some View {
         Text(title.uppercased())
-            .font(.system(size: 10.5, weight: .semibold))
+            .font(.system(size: 11, weight: .semibold))
             .tracking(0.6)
             .foregroundStyle(Color.secondary)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -128,11 +153,12 @@ struct CapsuleButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 11.5, weight: .semibold))
+            .font(.system(size: 12, weight: .semibold))
             .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .foregroundStyle(Color.white)
-            .background(Capsule().fill(prominent ? Color.accentColor : Color.white.opacity(0.2)))
+            .padding(.vertical, 6)
+            .foregroundStyle(prominent ? Color.black : Color.white)
+            .background(Capsule().fill(prominent ? Color.white : Color.black.opacity(0.72)))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.28), lineWidth: 0.5))
             .opacity(configuration.isPressed ? 0.75 : 1)
             .contentShape(Capsule())
     }
@@ -155,20 +181,31 @@ struct PlaceholderArt: View {
     }
 }
 
-@MainActor
-final class ThumbnailCache {
+/// Decode just the library JPEGs, one at a time off the main actor. Scrolling past a
+/// queued request cancels it before ImageIO does work. Full playback is independent.
+private actor ThumbnailCache {
     static let shared = ThumbnailCache()
-    private let cache = NSCache<NSString, NSImage>()
+    private let cache = NSCache<NSString, CGImage>()
 
-    func image(at url: URL, revision: Int) async -> NSImage? {
-        let key = "\(url.path)#\(revision)" as NSString
+    private init() {
+        cache.countLimit = 64
+        cache.totalCostLimit = 24 * 1024 * 1024
+    }
+
+    func image(at url: URL, revision: Int, maxPixel: Int) -> CGImage? {
+        guard !Task.isCancelled else { return nil }
+        let key = "\(url.path)#\(revision)#\(maxPixel)" as NSString
         if let cached = cache.object(forKey: key) { return cached }
-        // Read the file off the main thread; Data crosses threads safely, NSImage may not.
-        let data = await Task.detached(priority: .utility) { () -> Data? in
-            try? Data(contentsOf: url)
-        }.value
-        guard let data, let image = NSImage(data: data) else { return nil }
-        cache.setObject(image, forKey: key)
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+        ]
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+              !Task.isCancelled else { return nil }
+        cache.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
         return image
     }
 }
@@ -176,25 +213,45 @@ final class ThumbnailCache {
 struct ThumbnailView: View {
     let wallpaper: Wallpaper
     @EnvironmentObject private var library: LibraryStore
-    @LocalState private var image: NSImage? = nil
+    @Environment(\.displayScale) private var displayScale
+    @LocalState private var image: CGImage? = nil
 
     var body: some View {
         let revision = library.thumbnailRevisions[wallpaper.id] ?? 0
         let url = library.paths.thumbnail(for: wallpaper.id)
-        ZStack {
-            PlaceholderArt(kind: wallpaper.kind, seed: wallpaper.id)
-            if let image {
-                Image(nsImage: image)
-                    .resizable()
-                    .scaledToFill()
-                    .transition(.opacity)
+        GeometryReader { proxy in
+            let pixels = pixelLimit(for: proxy.size)
+            Group {
+                if let image {
+                    Image(decorative: image, scale: displayScale)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    PlaceholderArt(kind: wallpaper.kind, seed: wallpaper.id)
+                }
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .clipped()
+            .task(id: "\(wallpaper.id)#\(revision)#\(pixels)") { @MainActor in
+                let loaded = await ThumbnailCache.shared.image(at: url, revision: revision, maxPixel: pixels)
+                guard !Task.isCancelled else { return }
+                image = loaded
             }
         }
-        .clipped()
-        .task(id: "\(wallpaper.id.uuidString)#\(revision)") { @MainActor in
-            let loaded = await ThumbnailCache.shared.image(at: url, revision: revision)
-            withAnimation(.easeOut(duration: 0.2)) { image = loaded }
+        // Lazy grids can retain offscreen cell state. Only the bounded cache should hold it.
+        .onDisappear { image = nil }
+        .accessibilityHidden(true)
+    }
+
+    private func pixelLimit(for size: CGSize) -> Int {
+        // Aspect fill needs a bigger long edge for portrait and ultrawide images.
+        var edge = max(size.width, size.height)
+        if let w = wallpaper.pixelWidth, let h = wallpaper.pixelHeight, w > 0, h > 0 {
+            let scale = max(size.width / CGFloat(w), size.height / CGFloat(h))
+            edge = CGFloat(max(w, h)) * scale
         }
+        // Reuse a few useful sizes when the window is resized. Library JPEGs top out at 960.
+        return [224, 448, 640, 768].first { CGFloat($0) >= edge * displayScale } ?? 960
     }
 }
 
@@ -260,7 +317,12 @@ struct ImportProgressView: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            ProgressView().controlSize(.small)
+            if progress.total > 1 {
+                ProgressView(value: Double(progress.done), total: Double(progress.total))
+                    .frame(width: 86)
+            } else {
+                ProgressView().controlSize(.small)
+            }
             Text(progress.message).font(.system(size: 13, weight: .medium))
         }
         .padding(.horizontal, 16)
@@ -284,7 +346,7 @@ struct DropOverlay: View {
                     .foregroundStyle(Color.accentColor)
                 Text("Drop to add to Mirage")
                     .font(.title2.weight(.semibold))
-                Text("Videos, GIFs, WebM, images, folders or links")
+                Text("Videos, images, folders or Steam Workshop links")
                     .foregroundStyle(Color.secondary)
             }
         }

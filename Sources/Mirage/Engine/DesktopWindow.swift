@@ -42,6 +42,7 @@ final class DisplaySurface {
     private(set) var wallpaperID: UUID?
     private var source: MediaSource?
     private var renderer: RendererView?
+    private var fadingOut: RendererView?
     private var options: PlaybackOptions?
     private var playing = false
     private var aboveIcons = false
@@ -78,12 +79,22 @@ final class DisplaySurface {
         }
         guard let container = window.contentView else { return }
 
+        // Rapid switching must never leave a stack of active video queues or web views.
+        finishTransition()
+        renderer?.setPlaying(false)
+        renderer?.onSnapshot = nil
+        if !playing || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            renderer?.tearDown()
+            renderer?.removeFromSuperview()
+            renderer = nil
+        }
+
         let next = RendererView.make(for: source, options: options)
         configure(next)
         next.frame = container.bounds
         next.autoresizingMask = [.width, .height]
-        let previous = renderer
-        next.alphaValue = previous == nil ? 1 : 0
+        fadingOut = renderer
+        next.alphaValue = fadingOut == nil ? 1 : 0
         container.addSubview(next)
 
         renderer = next
@@ -94,17 +105,24 @@ final class DisplaySurface {
         next.setPlaying(playing)
         ensureVisible()
 
-        if let previous {
+        if let previous = fadingOut {
             NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.7
+                context.duration = 0.35
                 next.animator().alphaValue = 1
-            }
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 850_000_000)
-                previous.tearDown()
-                previous.removeFromSuperview()
+            } completionHandler: { [weak self, weak previous] in
+                Task { @MainActor in
+                    guard let self, let previous, self.fadingOut === previous else { return }
+                    self.finishTransition()
+                }
             }
         }
+    }
+
+    private func finishTransition() {
+        guard let previous = fadingOut else { return }
+        fadingOut = nil
+        previous.tearDown()
+        previous.removeFromSuperview()
     }
 
     func apply(_ newOptions: PlaybackOptions) {
@@ -120,6 +138,7 @@ final class DisplaySurface {
     }
 
     func close() {
+        finishTransition()
         renderer?.tearDown()
         renderer?.removeFromSuperview()
         renderer = nil
@@ -133,6 +152,10 @@ final class DisplaySurface {
     private func ensureVisible() {
         guard !window.isVisible else { return }
         let window = self.window
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            window.orderFrontRegardless()
+            return
+        }
         window.alphaValue = 0
         window.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { context in
@@ -187,15 +210,17 @@ extension DisplayInfo {
 /// Space switches and the lock screen show a matching still.
 enum SystemWallpaper {
     @MainActor
-    static func set(_ url: URL, on screen: NSScreen) {
+    static func set(_ url: URL, on screen: NSScreen) -> Bool {
         let options: [NSWorkspace.DesktopImageOptionKey: Any] = [
             .imageScaling: NSNumber(value: NSImageScaling.scaleProportionallyUpOrDown.rawValue),
             .allowClipping: NSNumber(value: true),
         ]
         do {
             try NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: options)
+            return true
         } catch {
             NSLog("Mirage: couldn't set the desktop picture: \(error.localizedDescription)")
+            return false
         }
     }
 }
@@ -207,8 +232,14 @@ enum StillMaker {
         if FileManager.default.fileExists(atPath: destination.path) { return destination }
         switch source {
         case .video(let url)?:
+            // Only publish a finished JPEG. Cancellation or quitting during an 8K
+            // extraction must not leave a partial image in the cache.
+            let temporary = paths.stills.appendingPathComponent(".\(UUID().uuidString).jpg")
+            defer { try? FileManager.default.removeItem(at: temporary) }
             do {
-                try await MediaTools.writeVideoFrame(url, to: destination, at: 0.5, maxPixel: nil)
+                try await MediaTools.writeVideoFrame(url, to: temporary, at: 0.5, maxPixel: nil)
+                try Task.checkCancellation()
+                try FileManager.default.moveItem(at: temporary, to: destination)
                 return destination
             } catch {
                 return nil

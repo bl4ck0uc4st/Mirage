@@ -2,9 +2,7 @@
 
 # Mirage
 
-Live wallpapers for macOS. Drop in a video, GIF, WebM, image or website and it plays
-behind your desktop icons, on every display, without eating your battery. Download
-wallpapers from any site you like; Mirage plays the files you already have.
+Set a video, photo, live web page or compatible Wallpaper Engine project behind your Mac’s desktop icons. Close Mirage and the menu bar player keeps it running.
 
 <p>
   <img alt="macOS 14 or later" src="https://img.shields.io/badge/macOS-14%2B-000000?logo=apple&logoColor=white">
@@ -23,8 +21,10 @@ wallpapers from any site you like; Mirage plays the files you already have.
 - **Every display.** Use one wallpaper everywhere or a different one on each screen.
 - **Looks right everywhere.** Mirage sets a matching still as your regular macOS wallpaper, so Mission Control, Space switches and the lock screen match.
 - **Shuffle.** Change wallpaper every 15 minutes up to once a day, from your favorites or the whole library.
-- **Discover tab.** Links to good free wallpaper sites, and finds wallpapers already sitting in your Downloads folder.
-- **Native and small.** Swift, AppKit and SwiftUI, hardware video decoding, no accounts, no ads, no tracking.
+- **Steam Workshop.** Paste an item link or ID in Discover. Mirage finds local downloads and opens Steam for missing ones.
+- **Clock and audio.** Use a web project’s own controls or add a clock and date to any wallpaper. Adjust sound per wallpaper, or mute everything from the sidebar.
+- **Grid and list views.** Find wallpapers by name, site, format, resolution or Workshop ID. Start a silent preview when you want one.
+- **Native playback.** The player uses AVFoundation for local movies and keeps the source file intact, including 4K and 8K HEVC. Smooth playback depends on your Mac, codec, bitrate and frame rate.
 
 ## Install
 
@@ -50,6 +50,8 @@ You need **macOS 14 Sonoma or later** and the **Xcode Command Line Tools 16 or n
 To update later, run `git pull && ./build.sh --install` in the same folder.
 
 ## Quick start
+
+The empty library includes **Blue Hour**, an offline Web wallpaper. Click **Set Wallpaper** next to it for a working example with a live clock, date and optional, locally generated music. The music switch starts off.
 
 1. **Find a wallpaper.** Open the **Discover** tab and pick a site, such as Wallsflow, MoeWalls or MotionBGs. Download an MP4.
 2. **Add it.** Drag the file onto the Mirage window, or press ⌘O. Your first wallpaper goes straight onto your desktop.
@@ -110,7 +112,7 @@ To stop the wallpaper completely, choose **Turn Off Live Wallpaper** from the me
 | WebM | Played through WebKit. |
 | JPG, PNG, HEIC, WebP | Still wallpapers. |
 | Websites and HTML folders | View-only on the desktop. |
-| Wallpaper Engine folders | Video and web projects (drop the folder that has `project.json`). Scene projects only run inside Wallpaper Engine. |
+| Wallpaper Engine folders | Drop the folder containing `project.json`. Video and Web projects are supported. Some scenes include a separate background file Mirage can import. |
 
 MKV and AVI files can't be played by macOS; download the MP4 version instead.
 
@@ -135,20 +137,19 @@ Check each site's license. Most allow personal use only.
 
 ### Steam Workshop
 
-Subscribing to a Workshop item does nothing on a Mac: Steam only downloads it into Wallpaper Engine, which is Windows-only, and only for an account that owns Wallpaper Engine. If you own it, Valve's SteamCMD can fetch items:
+1. Open **Discover → Browse Workshop** and choose **Video Wallpapers**, **Web Wallpapers** or **Web Clocks**. Paste an item link or numeric ID into Mirage.
+2. If it’s already downloaded, click **Add**. **Choose Folder** also accepts a project from a custom Steam library, a backup, or a complete `431960` folder.
+3. Otherwise click **Copy & Open Steam**, paste the displayed command into Steam’s Console tab and press Return. Use an account that owns Wallpaper Engine. Steam decides which items can download on your Mac. A [SteamCMD](https://developer.valvesoftware.com/wiki/SteamCMD) fallback is available. Mirage never asks for Steam credentials.
+4. Return to Mirage after the download finishes. It checks Steam’s folders again. Click **Add**, then select **Set as Wallpaper** if needed.
 
-```bash
-mkdir -p ~/Steam && cd ~/Steam
-curl -sqL https://steamcdn-a.akamaihd.net/client/installer/steamcmd_osx.tar.gz | tar zxf -
-./steamcmd.sh +force_install_dir ~/Steam/ws +login STEAM_USERNAME +workshop_download_item 431960 ITEM_ID +quit
-open -a Mirage ~/Steam/ws/steamapps/workshop/content/431960/ITEM_ID
-```
+**What carries over** — Video files keep their original pixels and embedded tracks. Web projects use WebKit with the author’s [property callbacks](https://docs.wallpaperengine.io/en/web/api/propertylistener.html), including supported switches for clocks, dates and music. Imported Wallpaper Engine projects with audio controls start at 25% volume. Your usual movies and live previews start silent.
 
-`ITEM_ID` is the number after `?id=` in the item's link. SteamCMD asks for your password and Steam Guard code the first time. It's an Intel app, so if Terminal says "Bad CPU type", run `softwareupdate --install-rosetta --agree-to-license` first. Pick items tagged **Video** (or Web).
+**What needs Wallpaper Engine** — [Wallpaper Engine has no native macOS version](https://help.wallpaperengine.io/en/functionality/linuxmacos.html). Mirage cannot run SceneScript, render packed scene effects, execute Windows apps, capture system audio for visualizers or provide Windows media-session data. **Check Media** can import a separate video or image from a scene when available. Mirage identifies that fallback and leaves the Workshop preview alone.
 
 ## Battery and performance
 
-- Each display gets one borderless window just above the system wallpaper, playing through AVFoundation with hardware decoding.
+- Each display gets a click-through desktop window. Native video uses AVFoundation and hardware decoding where available. Mirage never transcodes MP4, MOV, M4V or WebM files to create smaller playback copies.
+- The library loads still thumbnails on demand, with a 24 MiB cache cost target. This limit applies to the thumbnail cache only. Live previews stop when hidden. Each wallpaper's optional date and time overlay updates once a minute.
 - Playback pauses when windows cover the desktop (checked per display), when the screen is locked, asleep or showing the screen saver, in Low Power Mode, when the Mac is running hot, and optionally on battery.
 - When the same wallpaper plays on several displays, only one plays sound.
 - Mirage Engine never builds the library window, so with Mirage quit you're only running the player. Check it in Activity Monitor under **Mirage Engine**.
@@ -168,14 +169,15 @@ open -a Mirage ~/Steam/ws/steamapps/workshop/content/431960/ITEM_ID
 | Change wallpaper | Never | Every 15 minutes, 30 minutes, hour, 3 hours or day. |
 | Shuffle favorites only | On | Uses the whole library if you have fewer than two favorites. |
 
-Each wallpaper also has its own fill, fit or stretch, speed and sound level in the inspector.
+Choose **Desktop Overlay → Clock** for a per-wallpaper time, date or both. The inspector also offers compatible scaling, playback speed, sound and project controls.
 
 ## Troubleshooting
 
 - **"Mirage can't be opened."** You built it on your Mac, so Gatekeeper normally allows it. If it complains, right-click Mirage in Applications → **Open**.
 - **The wallpaper doesn't come back after restarting.** Turn on **Start live wallpaper at login** in Settings. If macOS asks, allow **Mirage Engine** in System Settings → General → Login Items & Extensions.
+- **The background player is off.** Open **Settings → Background Playback**. If a wallpaper is assigned, click **Start Player**.
 - **It says Paused or Waiting.** Something in the pause rules applies: windows covering the desktop, Low Power Mode, battery, or heat. The menu bar icon shows which one; change the rules in Settings.
-- **A file won't add.** MKV and AVI aren't supported by macOS. Wallpaper Engine scenes only run inside Wallpaper Engine; look for a video version.
+- **A file won't add.** MKV and AVI aren't supported by macOS. For a packed scene with no separately playable media, look for a Video or Web version.
 - **Discover can't see Downloads.** Allow Mirage in System Settings → Privacy & Security → Files and Folders. Rebuilding the app can make macOS ask again.
 - **The lock screen isn't animated.** On purpose. On macOS 26 that needs editing Apple's private wallpaper catalog, which can break between updates. The lock screen shows the matching still instead.
 - **Screen Time counts Mirage Engine as always open.** Its wallpaper window is always on screen. Every live wallpaper app on macOS has this quirk.

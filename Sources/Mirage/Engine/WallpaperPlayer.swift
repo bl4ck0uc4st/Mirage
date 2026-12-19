@@ -21,10 +21,13 @@ final class WallpaperPlayer {
     private var coveredDisplays: Set<String> = []
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var coverageTimer: Timer?
+    private var coverageCheck: Task<Void, Never>?
     private var rotationTimer: Timer?
     private var rotationMinutes = 0
     private var reevaluatePending = false
     private var syncedStills: [String: UUID] = [:]
+    private var pendingStills: [String: UUID] = [:]
+    private var stillTask: Task<Void, Never>?
     private var started = false
 
     init(library: LibraryStore) {
@@ -133,8 +136,25 @@ final class WallpaperPlayer {
 
     /// The app saved library.json: a rename, favorite, new options, or a wallpaper was removed.
     func reloadLibrary() {
+        let oldSources = activeSources()
         library.reload()
-        reconcile()
+        if activeSources() != oldSources {
+            reconcile()
+        } else {
+            // A rename or volume edit never needs a window scan or another still.
+            applyPlayback()
+            onChange?()
+        }
+    }
+
+    private func activeSources() -> [UUID: MediaSource] {
+        var sources: [UUID: MediaSource] = [:]
+        for id in assignments.allIDs {
+            if let wallpaper = library.wallpaper(id) {
+                sources[id] = library.mediaSource(for: wallpaper)
+            }
+        }
+        return sources
     }
 
     /// Live slider changes from the inspector, sent before the library is saved.
@@ -144,11 +164,11 @@ final class WallpaperPlayer {
             if let name = info["scaling"] as? String, let scaling = Scaling(rawValue: name) {
                 wallpaper.scaling = scaling
             }
-            if let speed = info["speed"] as? Double { wallpaper.speed = speed }
-            if let volume = info["volume"] as? Double { wallpaper.volume = volume }
+            if let speed = info["speed"] as? Double, speed.isFinite { wallpaper.speed = min(2, max(0.25, speed)) }
+            if let volume = info["volume"] as? Double, volume.isFinite { wallpaper.volume = min(1, max(0, volume)) }
         }
         guard let wallpaper = library.wallpaper(id) else { return }
-        let owners = audioOwners()
+        let owners = audioOwners(currentInputs())
         for (key, surface) in surfaces where surface.wallpaperID == id {
             surface.apply(playbackOptions(for: wallpaper, key: key, owners: owners))
         }
@@ -184,8 +204,9 @@ final class WallpaperPlayer {
 
         refreshCoverage()
         let inputs = currentInputs()
-        let owners = audioOwners()
+        let owners = audioOwners(inputs)
         let aboveIcons = Pref.bool(Pref.hideDesktopIcons)
+        var thumbnailOwners = Set<UUID>()
 
         for entry in keyed {
             let key = entry.key
@@ -199,11 +220,13 @@ final class WallpaperPlayer {
             surfaces[key] = surface
             surface.place(on: entry.screen, aboveIcons: aboveIcons)
             let play = PlaybackPolicy.shouldPlay(inputs, covered: coveredDisplays.contains(key))
+            let needsHook = thumbnailOwners.insert(id).inserted
             surface.show(id: id,
                          source: source,
                          options: playbackOptions(for: wallpaper, key: key, owners: owners),
                          playing: play) { [weak self] renderer in
-                self?.attachHooks(renderer, wallpaperID: id)
+                // A web thumbnail only needs one display and one capture, even on 8K.
+                if needsHook { self?.attachHooks(renderer, wallpaperID: id) }
             }
         }
 
@@ -217,28 +240,27 @@ final class WallpaperPlayer {
     private func attachHooks(_ renderer: RendererView, wallpaperID id: UUID) {
         // Websites and WebM get their thumbnail from the desktop the first time they play.
         let store = library
+        guard renderer is WebRendererView,
+              !FileManager.default.fileExists(atPath: store.paths.thumbnail(for: id).path) else { return }
         renderer.onSnapshot = { [weak store] image in
             store?.storeSnapshot(image, for: id)
         }
     }
 
     /// Only one display plays a wallpaper's sound, so the same video on two screens doesn't echo.
-    private func audioOwners() -> Set<String> {
-        var claimed = Set<UUID>()
-        var owners = Set<String>()
-        for key in screenOrder {
-            guard let id = assignments.wallpaperID(for: key), !claimed.contains(id) else { continue }
-            claimed.insert(id)
-            owners.insert(key)
-        }
-        return owners
+    private func audioOwners(_ inputs: PolicyInputs) -> Set<String> {
+        guard !Pref.bool(Pref.muteAll) else { return [] }
+        return PlaybackPolicy.audioOwners(inputs, screenOrder: screenOrder,
+                                          assignments: assignments, covered: coveredDisplays)
     }
 
     private func playbackOptions(for wallpaper: Wallpaper, key: String, owners: Set<String>) -> PlaybackOptions {
-        let audible = owners.contains(key) && !Pref.bool(Pref.muteAll)
         return PlaybackOptions(scaling: wallpaper.scaling,
                                speed: wallpaper.speed,
-                               volume: audible ? wallpaper.volume : 0)
+                               volume: owners.contains(key) ? wallpaper.volume : 0,
+                               clock: wallpaper.clock,
+                               projectToggles: wallpaper.projectToggles,
+                               soundtrack: library.soundtrackURL(for: wallpaper))
     }
 
     // MARK: Playback policy
@@ -259,9 +281,13 @@ final class WallpaperPlayer {
 
     private func applyPlayback() {
         let inputs = currentInputs()
+        let owners = audioOwners(inputs)
         var anyPlaying = false
         for (key, surface) in surfaces {
             let play = PlaybackPolicy.shouldPlay(inputs, covered: coveredDisplays.contains(key))
+            if let wallpaper = library.wallpaper(surface.wallpaperID) {
+                surface.apply(playbackOptions(for: wallpaper, key: key, owners: owners))
+            }
             surface.setPlaying(play)
             if play { anyPlaying = true }
         }
@@ -301,12 +327,8 @@ final class WallpaperPlayer {
     /// Settings or system state changed: re-apply without rebuilding windows.
     private func reevaluate() {
         let aboveIcons = Pref.bool(Pref.hideDesktopIcons)
-        let owners = audioOwners()
-        for (key, surface) in surfaces {
+        for surface in surfaces.values {
             surface.setAboveIcons(aboveIcons)
-            if let id = surface.wallpaperID, let wallpaper = library.wallpaper(id) {
-                surface.apply(playbackOptions(for: wallpaper, key: key, owners: owners))
-            }
         }
         refreshCoverage()
         applyPlayback()
@@ -317,11 +339,15 @@ final class WallpaperPlayer {
     // MARK: Coverage
 
     private func refreshCoverage() {
-        guard Pref.bool(Pref.pauseWhenCovered) else {
+        let inputs = currentInputs()
+        guard inputs.pauseWhenCovered, PlaybackPolicy.globalPauseReason(inputs) == nil,
+              !assignments.isEmpty else {
             coveredDisplays = []
             return
         }
-        let screens = NSScreen.keyed().map { (key: $0.key, visibleFrame: $0.screen.visibleFrame) }
+        let screens = NSScreen.keyed()
+            .filter { assignments.wallpaperID(for: $0.key) != nil }
+            .map { (key: $0.key, visibleFrame: $0.screen.visibleFrame) }
         coveredDisplays = monitor.coveredDisplayKeys(screens)
     }
 
@@ -333,10 +359,14 @@ final class WallpaperPlayer {
 
     /// Space switches and app activations animate, so look twice.
     private func checkCoverageSoon() {
-        Task { @MainActor [weak self] in
+        guard coverageTimer != nil else { return }
+        coverageCheck?.cancel()
+        coverageCheck = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled else { return }
             self?.coverageTick()
             try? await Task.sleep(nanoseconds: 700_000_000)
+            guard !Task.isCancelled else { return }
             self?.coverageTick()
         }
     }
@@ -353,6 +383,8 @@ final class WallpaperPlayer {
             RunLoop.main.add(timer, forMode: .common)
             coverageTimer = timer
         } else if let timer = coverageTimer {
+            coverageCheck?.cancel()
+            coverageCheck = nil
             timer.invalidate()
             coverageTimer = nil
         }
@@ -385,23 +417,34 @@ final class WallpaperPlayer {
     // MARK: Regular macOS wallpaper
 
     private func syncSystemWallpaper() {
-        guard Pref.bool(Pref.syncSystemWallpaper) else { return }
-        for entry in NSScreen.keyed() {
-            let key = entry.key
-            guard let id = assignments.wallpaperID(for: key),
-                  syncedStills[key] != id,
-                  let wallpaper = library.wallpaper(id) else { continue }
-            syncedStills[key] = id
-            let source = library.mediaSource(for: wallpaper)
-            let paths = library.paths
-            Task { @MainActor [weak self] in
-                guard let still = await StillMaker.still(for: id, source: source, paths: paths) else {
-                    self?.syncedStills[key] = nil
-                    return
+        let targets = Pref.bool(Pref.syncSystemWallpaper) ? surfaces.compactMapValues(\.wallpaperID) : [:]
+        syncedStills = syncedStills.filter { targets[$0.key] == $0.value }
+        let pending = targets.filter { syncedStills[$0.key] != $0.value }
+        guard pendingStills != pending else { return }
+        stillTask?.cancel()
+        pendingStills = pending
+        guard !pending.isEmpty else { return }
+
+        // Let rapid wallpaper changes settle, then extract full-size frames one at
+        // a time. All displays showing the same file share a single JPEG and decode.
+        stillTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            guard !Task.isCancelled, let self else { return }
+            for id in Set(pending.values) {
+                guard !Task.isCancelled else { return }
+                defer {
+                    if !Task.isCancelled { self.pendingStills = self.pendingStills.filter { $0.value != id } }
                 }
-                guard let self, self.assignments.wallpaperID(for: key) == id,
-                      let target = NSScreen.keyed().first(where: { $0.key == key })?.screen else { return }
-                SystemWallpaper.set(still, on: target)
+                guard let wallpaper = self.library.wallpaper(id) else { continue }
+                let source = self.library.mediaSource(for: wallpaper)
+                let still = await StillMaker.still(for: id, source: source, paths: self.library.paths)
+                guard !Task.isCancelled, Pref.bool(Pref.syncSystemWallpaper) else { return }
+                guard let still else { continue }
+                for (screen, key) in NSScreen.keyed() where pending[key] == id {
+                    if self.assignments.wallpaperID(for: key) == id, SystemWallpaper.set(still, on: screen) {
+                        self.syncedStills[key] = id
+                    }
+                }
             }
         }
     }

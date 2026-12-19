@@ -1,0 +1,12 @@
+{
+  "title": "Blue Hour",
+  "type": "web",
+  "file": "index.html",
+  "general": {
+    "properties": {
+      "showclock": { "type": "bool", "value": true, "text": "Clock" },
+      "showdate": { "type": "bool", "value": true, "text": "Date" },
+      "music": { "type": "bool", "value": false, "text": "Music" }
+    }
+  }
+}

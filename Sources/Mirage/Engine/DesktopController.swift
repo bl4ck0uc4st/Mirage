@@ -53,6 +53,11 @@ final class DesktopController: ObservableObject {
         observe(distributed, EngineLink.Message.status.name) { controller, note in
             controller.receiveStatus(note.userInfo)
         }
+        observe(distributed, EngineLink.Message.thumbnailChanged.name) { controller, note in
+            guard let raw = note.userInfo?["id"] as? String, let id = UUID(uuidString: raw),
+                  controller.library.wallpaper(id) != nil else { return }
+            controller.library.bumpThumbnail(id)
+        }
         let workspace = NSWorkspace.shared.notificationCenter
         observe(workspace, NSWorkspace.didLaunchApplicationNotification) { controller, note in
             if DesktopController.isEngine(note) { controller.engineRunning = true }

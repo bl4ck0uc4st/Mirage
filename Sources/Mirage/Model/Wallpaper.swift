@@ -85,6 +85,13 @@ struct Wallpaper: Identifiable, Codable, Hashable, Sendable {
     var scaling: Scaling = .fill
     var speed: Double = 1.0
     var volume: Double = 0.0
+    /// nil for legacy imports, WebM, and projects where audio is dynamic.
+    var hasAudio: Bool? = nil
+    var clock = ClockSettings()
+    var workshopID: String? = nil
+    var projectToggles: [ProjectToggle] = []
+    var soundtrackName: String? = nil
+    var isSceneMedia = false
 }
 
 extension Wallpaper {
@@ -109,10 +116,17 @@ extension Wallpaper {
         scaling = try c.decodeIfPresent(Scaling.self, forKey: .scaling) ?? .fill
         speed = try c.decodeIfPresent(Double.self, forKey: .speed) ?? 1.0
         volume = try c.decodeIfPresent(Double.self, forKey: .volume) ?? 0.0
+        hasAudio = try c.decodeIfPresent(Bool.self, forKey: .hasAudio)
+        clock = (try? c.decode(ClockSettings.self, forKey: .clock)) ?? ClockSettings()
+        workshopID = try c.decodeIfPresent(String.self, forKey: .workshopID)
+        projectToggles = (try? c.decode([ProjectToggle].self, forKey: .projectToggles)) ?? []
+        soundtrackName = try c.decodeIfPresent(String.self, forKey: .soundtrackName)
+        isSceneMedia = try c.decodeIfPresent(Bool.self, forKey: .isSceneMedia) ?? false
     }
 
     /// Used to skip files that are already in the library.
     var importSignature: String? {
+        if let workshopID { return "workshop:\(workshopID)" }
         guard let originalFileName, let fileSize else { return nil }
         return "\(originalFileName)|\(fileSize)"
     }
@@ -203,6 +217,31 @@ struct PlaybackOptions: Equatable, Sendable {
     var speed: Double
     /// 0...1, already resolved for "mute all" and which display carries audio.
     var volume: Double
+    var clock = ClockSettings()
+    var projectToggles: [ProjectToggle] = []
+    var soundtrack: URL? = nil
+}
+
+struct ProjectToggle: Identifiable, Codable, Hashable, Sendable {
+    let id: String
+    let label: String
+    var enabled: Bool
+}
+
+struct ClockSettings: Codable, Equatable, Hashable, Sendable {
+    enum Face: String, CaseIterable, Codable, Sendable {
+        case off = "Off", time = "Time", timeAndDate = "Time & Date", date = "Date"
+    }
+
+    enum Position: String, CaseIterable, Codable, Sendable {
+        case topLeft = "Top Left", topCenter = "Top Center", topRight = "Top Right"
+        case center = "Center"
+        case bottomLeft = "Bottom Left", bottomCenter = "Bottom Center", bottomRight = "Bottom Right"
+    }
+
+    var face: Face = .off
+    var position: Position = .topCenter
+    var use24Hour = false
 }
 
 /// What each screen should be showing.

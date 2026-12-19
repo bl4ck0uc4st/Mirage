@@ -18,6 +18,9 @@ jobs:
           sw_vers
           swift --version
 
+      - name: Test
+        run: swift test --disable-xctest
+
       - name: Build
         run: bash build.sh
 

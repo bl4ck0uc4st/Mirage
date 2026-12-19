@@ -63,6 +63,8 @@ enum LoginItem {
         return status == .enabled || status == .requiresApproval
     }
 
+    static var needsApproval: Bool { engine.status == .requiresApproval }
+
     @discardableResult
     static func set(_ enabled: Bool) -> Bool {
         do {

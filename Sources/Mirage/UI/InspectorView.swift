@@ -23,7 +23,7 @@ private struct InspectorPlaceholder: View {
         VStack(spacing: 12) {
             Image(systemName: "rectangle.dashed")
                 .font(.system(size: 36, weight: .light))
-                .foregroundStyle(Color.secondary.opacity(0.7))
+                .foregroundStyle(Theme.brand)
             Text("No Selection")
                 .font(.headline)
             Text("Click a wallpaper to see its details.\nDouble-click to put it on your desktop.")
@@ -64,15 +64,27 @@ struct WallpaperInspector: View {
     @LocalState private var speed = 1.0
     @LocalState private var volume = 0.0
     @LocalState private var loaded = false
+    @LocalState private var previewing = false
+    @AppStorage(Pref.muteAll) private var muteAll = false
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 16) {
                 preview
                 titleSection
                 applySection
+                if wallpaper.isSceneMedia {
+                    Label("Playing the project’s separate media. Scene effects need Wallpaper Engine.",
+                          systemImage: "info.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !wallpaper.projectToggles.isEmpty { projectSection }
                 playbackSection
-                detailsSection
+                clockSection
+                DisclosureGroup("File details") { detailsSection.padding(.top, 8) }
+                    .font(.callout.weight(.medium))
                 actionsSection
             }
             .padding(16)
@@ -85,9 +97,14 @@ struct WallpaperInspector: View {
             loaded = true
         }
         .onDisappear {
+            previewing = false
             model.rename(wallpaper.id, to: name)
-            library.save()
+            model.flushPendingSave()
         }
+        .onChange(of: model.libraryVisible) { _, visible in
+            if !visible { previewing = false }
+        }
+        .onChange(of: desktop.assignments) { _, _ in previewing = false }
         .onChange(of: scaling) { _, newValue in
             guard loaded, newValue != wallpaper.scaling else { return }
             model.setScaling(newValue, for: wallpaper.id)
@@ -110,21 +127,37 @@ struct WallpaperInspector: View {
         Color.black
             .aspectRatio(16.0 / 9.0, contentMode: .fit)
             .overlay { ThumbnailView(wallpaper: wallpaper) }
-            .overlay { livePreview }
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
-            .shadow(color: Color.black.opacity(0.15), radius: 8, x: 0, y: 3)
-    }
-
-    @ViewBuilder
-    private var livePreview: some View {
-        if wallpaper.kind != .image, let source = library.mediaSource(for: wallpaper) {
-            RendererPreview(source: source,
-                            options: PlaybackOptions(scaling: wallpaper.scaling, speed: wallpaper.speed, volume: 0),
-                            playing: model.libraryVisible,
-                            configure: snapshotHook)
-                .allowsHitTesting(false)
-        }
+            .overlay {
+                if previewing, model.libraryVisible, let source = library.mediaSource(for: wallpaper) {
+                    RendererPreview(source: source,
+                                    options: PlaybackOptions(scaling: scaling, speed: speed, volume: 0,
+                                                             projectToggles: wallpaper.projectToggles),
+                                    configure: snapshotHook)
+                        .allowsHitTesting(false)
+                }
+                if wallpaper.clock.face != .off {
+                    ClockPreview(clock: wallpaper.clock, running: model.libraryVisible)
+                        .allowsHitTesting(false)
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                if wallpaper.kind != .image {
+                    Button { previewing.toggle() } label: {
+                        Label(previewing ? "Stop preview" : "Preview",
+                              systemImage: previewing ? "stop.fill" : "play.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .background(.black.opacity(0.65), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Preview without sound")
+                    .padding(10)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.1)))
     }
 
     /// Web wallpapers get their thumbnail from the first preview, and WebM files their size and length.
@@ -132,7 +165,9 @@ struct WallpaperInspector: View {
         let store = library
         let id = wallpaper.id
         return { view in
-            view.onSnapshot = { image in store.storeSnapshot(image, for: id) }
+            if !FileManager.default.fileExists(atPath: store.paths.thumbnail(for: id).path) {
+                view.onSnapshot = { image in store.storeSnapshot(image, for: id) }
+            }
             if let web = view as? WebRendererView {
                 web.onVideoMetadata = { width, height, duration in
                     store.updateVideoMetadata(id, width: width, height: height, duration: duration)
@@ -147,12 +182,16 @@ struct WallpaperInspector: View {
         VStack(alignment: .leading, spacing: 8) {
             TextField("Name", text: $name)
                 .textFieldStyle(.plain)
-                .font(.system(size: 17, weight: .semibold))
+                .font(.system(size: 18, weight: .semibold))
+                .help("Edit the wallpaper name")
                 .onSubmit { model.rename(wallpaper.id, to: name) }
             HStack(spacing: 6) {
                 TagChip(text: wallpaper.formatLabel)
                 if let quality = wallpaper.qualityBadge { TagChip(text: quality) }
                 if let duration = wallpaper.durationLabel { TagChip(text: duration) }
+                if wallpaper.hasAudio == true || wallpaper.soundtrackName != nil {
+                    Image(systemName: "waveform").foregroundStyle(.secondary).help("Includes audio")
+                }
                 if wallpaper.isFavorite {
                     Image(systemName: "heart.fill")
                         .font(.system(size: 11))
@@ -163,7 +202,7 @@ struct WallpaperInspector: View {
                 Button {
                     model.openSource(wallpaper)
                 } label: {
-                    Label("From \(host)", systemImage: "arrow.up.right.square")
+                    Label(wallpaper.workshopID == nil ? "From \(host)" : "Open in Steam Workshop", systemImage: "arrow.up.right.square")
                         .font(.system(size: 12))
                 }
                 .buttonStyle(.link)
@@ -184,12 +223,20 @@ struct WallpaperInspector: View {
                     }
                 }
             }
+            let active = isShowingOnTarget && desktop.engineRunning
             Button {
-                model.apply(wallpaper, displayKey: targetKey)
+                previewing = false
+                if active { model.togglePause() }
+                else { model.apply(wallpaper, displayKey: targetKey) }
             } label: {
-                Label(isShowingOnTarget ? "On Your Desktop" : "Set as Wallpaper",
-                      systemImage: isShowingOnTarget ? "checkmark.circle.fill" : "play.rectangle.fill")
-                    .frame(maxWidth: .infinity)
+                if active {
+                    Label(desktop.userPaused ? "Resume Wallpaper" : "Pause Wallpaper",
+                          systemImage: desktop.userPaused ? "play.fill" : "pause.fill")
+                        .frame(maxWidth: .infinity)
+                } else {
+                    Label("Set as Wallpaper", systemImage: "desktopcomputer")
+                        .frame(maxWidth: .infinity)
+                }
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
@@ -206,10 +253,31 @@ struct WallpaperInspector: View {
 
     // MARK: Playback
 
+    private var projectSection: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            SectionHeader("Workshop controls")
+            ForEach(wallpaper.projectToggles) { field in
+                Toggle(field.label, isOn: Binding(get: { field.enabled }, set: { value in
+                    library.update(wallpaper.id) { item in
+                        guard let index = item.projectToggles.firstIndex(where: { $0.id == field.id }) else { return }
+                        item.projectToggles[index].enabled = value
+                    }
+                }))
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .help(field.id)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .miragePanel()
+    }
+
     private var playbackSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionHeader("Playback")
-            LabeledContent("Scaling") {
+            SectionHeader(wallpaper.kind.isWeb ? "Wallpaper audio" : "Playback")
+            if !wallpaper.kind.isWeb {
                 Picker("Scaling", selection: $scaling) {
                     ForEach(Scaling.allCases) { option in
                         Text(option.label).tag(option)
@@ -217,46 +285,86 @@ struct WallpaperInspector: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(maxWidth: 190)
             }
             if wallpaper.kind.isVideo {
-                LabeledContent("Speed") {
-                    HStack(spacing: 8) {
-                        Slider(value: $speed, in: 0.25...2.0, step: 0.25)
-                        Text(speedLabel)
-                            .font(.system(size: 11, weight: .medium))
-                            .monospacedDigit()
-                            .foregroundStyle(Color.secondary)
-                            .frame(width: 36, alignment: .trailing)
-                    }
-                    .frame(maxWidth: 190)
+                HStack(spacing: 8) {
+                    Text("Speed")
+                    Slider(value: $speed, in: 0.25...2.0, step: 0.25)
+                        .accessibilityLabel("Playback speed")
+                        .controlSize(.small)
+                    Text(speed.formatted(.number.precision(.fractionLength(0...2))) + "×")
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        .frame(width: 38, alignment: .trailing)
                 }
-                LabeledContent("Sound") {
-                    HStack(spacing: 8) {
-                        Image(systemName: volume < 0.01 ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Color.secondary)
-                            .frame(width: 16)
-                        Slider(value: $volume, in: 0.0...1.0)
+            }
+            if wallpaper.soundtrackName != nil || (wallpaper.kind != .image && wallpaper.hasAudio != false) {
+                HStack(spacing: 8) {
+                    Button {
+                        volume = volume < 0.01 ? 0.25 : 0
+                    } label: {
+                        Image(systemName: volume < 0.01 || muteAll ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                            .frame(width: 18)
                     }
-                    .frame(maxWidth: 190)
+                    .accessibilityLabel(volume < 0.01 ? "Enable sound" : "Mute this wallpaper")
+                    .buttonStyle(.plain)
+                    Slider(value: $volume, in: 0...1)
+                        .accessibilityLabel("Wallpaper volume")
+                    Text(volume.formatted(.percent.precision(.fractionLength(0))))
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        .frame(width: 38, alignment: .trailing)
                 }
-                Text("Sound plays on one display at a time. Most live wallpapers are silent.")
-                    .font(.caption)
-                    .foregroundStyle(Color.secondary)
+                if muteAll {
+                    Button("All wallpapers muted • Open Settings") { model.sidebar = .settings }
+                        .buttonStyle(.link).font(.caption)
+                } else {
+                    Text(wallpaper.soundtrackName != nil ? "Project soundtrack · Silent preview" : "Sound plays on the desktop. Previews are silent.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            } else if wallpaper.kind == .video {
+                Label("No audio track", systemImage: "speaker.slash")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .miragePanel()
     }
 
-    private var speedLabel: String {
-        speed == speed.rounded() ? String(format: "%.0f×", speed) : String(format: "%.2g×", speed)
+    private func clockBinding<Value>(_ path: WritableKeyPath<ClockSettings, Value>) -> Binding<Value> {
+        Binding(get: { wallpaper.clock[keyPath: path] }, set: { value in
+            library.update(wallpaper.id) { $0.clock[keyPath: path] = value }
+        })
+    }
+
+    private var clockSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader("Desktop overlay")
+            Picker("Clock", selection: clockBinding(\.face)) {
+                ForEach(ClockSettings.Face.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            if wallpaper.clock.face != .off {
+                Picker("Position", selection: clockBinding(\.position)) {
+                    ForEach(ClockSettings.Position.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                if wallpaper.clock.face != .date {
+                    Toggle("Use 24-hour time", isOn: clockBinding(\.use24Hour))
+                        .toggleStyle(.switch).controlSize(.small)
+                }
+            }
+            if wallpaper.kind == .webFolder {
+                Text("Adds a separate clock over the project’s own design.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .miragePanel()
     }
 
     // MARK: Details
 
     private var detailsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionHeader("Details")
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 6) {
                 ForEach(wallpaper.detailRows) { row in
                     GridRow {
@@ -284,6 +392,8 @@ struct WallpaperInspector: View {
                 Label(wallpaper.isFavorite ? "Favorited" : "Favorite",
                       systemImage: wallpaper.isFavorite ? "heart.fill" : "heart")
             }
+            .labelStyle(.iconOnly)
+            .help(wallpaper.isFavorite ? "Remove from Favorites" : "Add to Favorites")
             Button {
                 model.reveal(wallpaper)
             } label: {
@@ -296,8 +406,18 @@ struct WallpaperInspector: View {
             } label: {
                 Image(systemName: "trash")
             }
+            .accessibilityLabel("Remove from Library")
             .help("Remove from Library")
         }
         .labelStyle(.titleAndIcon)
     }
+}
+
+private struct ClockPreview: NSViewRepresentable {
+    let clock: ClockSettings
+    let running: Bool
+
+    func makeNSView(context: Context) -> ClockOverlay { ClockOverlay(frame: .zero) }
+    func updateNSView(_ view: ClockOverlay, context: Context) { view.configure(clock, running: running) }
+    static func dismantleNSView(_ view: ClockOverlay, coordinator: ()) { view.setRunning(false) }
 }

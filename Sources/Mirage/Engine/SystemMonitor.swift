@@ -102,7 +102,7 @@ final class SystemMonitor {
     /// (a full-screen app, a maximised window, or several windows tiled edge to edge).
     /// Window bounds are readable without Screen Recording permission.
     func coveredDisplayKeys(_ screens: [(key: String, visibleFrame: CGRect)], threshold: Double = 0.94) -> Set<String> {
-        guard let primaryHeight = NSScreen.screens.first?.frame.height,
+        guard !screens.isEmpty, let primaryHeight = NSScreen.screens.first?.frame.height,
               let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
         else { return [] }
 

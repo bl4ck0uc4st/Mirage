@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2
+
+- Browse in a grid or list, search by resolution and Workshop ID, and start silent previews on demand.
+- Paste a Wallpaper Engine item into Discover to find local projects, open Steam or get SteamCMD instructions.
+- Import compatible project clocks, dates, music switches and soundtracks. A native clock and date can be added to any wallpaper.
+- Try Blue Hour, an optional offline clock wallpaper with locally synthesized music.
+- Keep native video files at source quality. Limit thumbnail caching, release previous players promptly and share still-frame extraction across displays.
+- Improve background launch when closing the library, and transfer audio to a visible display when the first one is covered.
+
 ## 1.1 (2026-12-13)
 
 - **The wallpaper keeps playing after you quit.** Playback moved to Mirage Engine, a small background app inside Mirage.app. Quitting Mirage with ⌘Q or closing its window no longer stops the wallpaper.

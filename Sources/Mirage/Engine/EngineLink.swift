@@ -23,6 +23,8 @@ enum EngineLink {
         case stateChanged
         /// library.json was saved.
         case libraryChanged
+        /// The player generated the missing artwork of a web wallpaper.
+        case thumbnailChanged
         /// A setting the engine uses changed. userInfo holds the current values.
         case prefsChanged
         /// Live fill/fit, speed or sound change from the inspector. userInfo: id, scaling, speed, volume.
@@ -66,10 +68,15 @@ enum EngineLink {
         !NSRunningApplication.runningApplications(withBundleIdentifier: engineBundleID).isEmpty
     }
 
+    /// Only the window app opens the engine. Keep its handoff alive if the user
+    /// immediately closes the window after setting the first wallpaper.
+    @MainActor private(set) static var launchPending = false
+    @MainActor static var launchDidFinish: (@MainActor () -> Void)?
+
     /// Starts Mirage Engine in the background unless it's already running.
     @MainActor
     static func launchEngine() {
-        guard !isEngineRunning else { return }
+        guard !launchPending, !isEngineRunning else { return }
         let url = engineURL
         guard FileManager.default.fileExists(atPath: url.path) else {
             NSLog("Mirage: the background player is missing from the app (\(url.path)). Build with build.sh.")
@@ -78,9 +85,21 @@ enum EngineLink {
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = false
         configuration.addsToRecentItems = false
+        launchPending = true
+        // Submit immediately. If Quit follows Set in the same event, AppKit can
+        // enter a nested modal run loop before queued main-actor tasks get a turn.
         NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, error in
             if let error {
                 NSLog("Mirage: couldn't start the background player: \(error.localizedDescription)")
+            } else {
+                post(.stateChanged)
+                post(.statusRequest)
+            }
+            RunLoop.main.perform(inModes: [.default, .modalPanel]) {
+                MainActor.assumeIsolated {
+                    launchPending = false
+                    launchDidFinish?()
+                }
             }
         }
     }

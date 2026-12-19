@@ -26,9 +26,64 @@ class RendererView: NSView {
     /// Called once with a snapshot of the content (used to make thumbnails for web wallpapers).
     var onSnapshot: (@MainActor (NSImage) -> Void)?
 
-    func setPlaying(_ playing: Bool) {}
-    func apply(_ options: PlaybackOptions) {}
-    func tearDown() {}
+    private var clock: ClockOverlay?
+    private var isRunning = false
+    private var soundtrack: AVAudioPlayer?
+    private var soundtrackURL: URL?
+
+    func setPlaying(_ playing: Bool) {
+        guard playing != isRunning else { return }
+        isRunning = playing
+        updateSoundtrack()
+        clock?.setRunning(playing)
+    }
+
+    private func updateSoundtrack() {
+        guard let soundtrack else { return }
+        if isRunning && soundtrack.volume >= 0.01 {
+            if !soundtrack.isPlaying { soundtrack.play() }
+        } else if soundtrack.isPlaying {
+            soundtrack.pause()
+        }
+    }
+
+    func apply(_ options: PlaybackOptions) {
+        if options.soundtrack != soundtrackURL {
+            soundtrack?.stop()
+            soundtrack = nil
+            soundtrackURL = options.soundtrack
+        }
+        if let url = soundtrackURL, options.volume >= 0.01, soundtrack == nil {
+            soundtrack = try? AVAudioPlayer(contentsOf: url)
+            soundtrack?.numberOfLoops = -1
+        }
+        soundtrack?.volume = Float(min(max(options.volume, 0), 1))
+        updateSoundtrack()
+        guard options.clock.face != .off else {
+            removeClock()
+            return
+        }
+        if clock == nil {
+            let overlay = ClockOverlay(frame: bounds)
+            overlay.autoresizingMask = [.width, .height]
+            addSubview(overlay)
+            clock = overlay
+        }
+        clock?.configure(options.clock, running: isRunning)
+    }
+
+    private func removeClock() {
+        clock?.setRunning(false)
+        clock?.removeFromSuperview()
+        clock = nil
+    }
+
+    func tearDown() {
+        removeClock()
+        soundtrack?.stop()
+        soundtrack = nil
+        soundtrackURL = nil
+    }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -62,6 +117,7 @@ final class VideoRendererView: RendererView {
     private let playerLayer = AVPlayerLayer()
     private let player = AVQueuePlayer()
     private var looper: AVPlayerLooper?
+    private var preparation: Task<Void, Never>?
     private var rate: Float = 1
     private var playing = false
 
@@ -70,11 +126,22 @@ final class VideoRendererView: RendererView {
         player.preventsDisplaySleepDuringVideoPlayback = false
         player.allowsExternalPlayback = false
         player.isMuted = true
-        looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
         playerLayer.player = player
         playerLayer.backgroundColor = NSColor.black.cgColor
         layer?.addSublayer(playerLayer)
         apply(options)
+
+        // Preload duration asynchronously. Creating a looper on an unprobed asset can
+        // block the menu and creates a whole queue even for a preview already dismissed.
+        preparation = Task { @MainActor [weak self] in
+            let asset = AVURLAsset(url: url)
+            guard !Task.isCancelled,
+                  let duration = try? await asset.load(.duration), duration.seconds.isFinite,
+                  duration.seconds > 0, !Task.isCancelled, let self else { return }
+            let item = AVPlayerItem(asset: asset)
+            self.looper = AVPlayerLooper(player: self.player, templateItem: item)
+            if self.playing { self.player.rate = self.rate }
+        }
     }
 
     required init?(coder: NSCoder) {
@@ -95,15 +162,21 @@ final class VideoRendererView: RendererView {
     }
 
     override func apply(_ options: PlaybackOptions) {
+        super.apply(options)
         playerLayer.videoGravity = options.scaling.videoGravity
-        rate = Float(min(max(options.speed, 0.25), 2.0))
+        let newRate = Float(min(max(options.speed, 0.25), 2.0))
         player.volume = Float(min(max(options.volume, 0), 1))
         player.isMuted = options.volume < 0.01
-        if playing { player.rate = rate }
+        guard newRate != rate else { return }
+        rate = newRate
+        if playing, looper != nil { player.rate = rate }
     }
 
     override func setPlaying(_ playing: Bool) {
+        super.setPlaying(playing)
+        guard self.playing != playing else { return }
         self.playing = playing
+        guard looper != nil else { return }
         if playing {
             player.rate = rate
         } else {
@@ -112,6 +185,9 @@ final class VideoRendererView: RendererView {
     }
 
     override func tearDown() {
+        super.tearDown()
+        preparation?.cancel()
+        preparation = nil
         playing = false
         player.pause()
         looper?.disableLooping()
@@ -132,6 +208,7 @@ final class ImageRendererView: RendererView {
         imageLayer.contentsGravity = options.scaling.contentsGravity
         imageLayer.backgroundColor = NSColor.black.cgColor
         layer?.addSublayer(imageLayer)
+        apply(options)
     }
 
     required init?(coder: NSCoder) {
@@ -147,6 +224,7 @@ final class ImageRendererView: RendererView {
     }
 
     override func apply(_ options: PlaybackOptions) {
+        super.apply(options)
         imageLayer.contentsGravity = options.scaling.contentsGravity
     }
 
@@ -175,12 +253,16 @@ final class WebRendererView: RendererView, WKNavigationDelegate, WKScriptMessage
     var onVideoMetadata: (@MainActor (Int, Int, Double) -> Void)?
 
     private let mode: Mode
-    private let webView: WKWebView
+    let webView: WKWebView
     private var options: PlaybackOptions
     private var playing = false
     private var loaded = false
     private var snapshotScheduled = false
     private var freezeView: NSImageView?
+    private var freezeTask: Task<Void, Never>?
+    private var projectTask: Task<Void, Never>?
+    private var mediaSuspended = false
+    private var lastRecovery = Date.distantPast
 
     init(mode: Mode, options: PlaybackOptions) {
         self.mode = mode
@@ -189,14 +271,26 @@ final class WebRendererView: RendererView, WKNavigationDelegate, WKScriptMessage
         configuration.mediaTypesRequiringUserActionForPlayback = []
         let contentController = WKUserContentController()
         configuration.userContentController = contentController
+        configuration.websiteDataStore = .nonPersistent()
+        switch mode {
+        case .page, .remote:
+            contentController.addUserScript(WKUserScript(source: WebProjectBridge.audioScript,
+                                                         injectionTime: .atDocumentStart, forMainFrameOnly: false))
+            if case .page = mode {
+                contentController.addUserScript(WKUserScript(source: WebProjectBridge.projectScript,
+                                                             injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            }
+        case .video: break
+        }
         webView = WKWebView(frame: .zero, configuration: configuration)
         super.init(frame: .zero)
-        contentController.add(WeakScriptHandler(self), name: "mirage")
+        if isVideo { contentController.add(WeakScriptHandler(self), name: "mirage") }
         webView.navigationDelegate = self
         webView.underPageBackgroundColor = .black
         webView.autoresizingMask = [.width, .height]
         webView.frame = bounds
         addSubview(webView)
+        super.apply(options)
         load()
     }
 
@@ -223,55 +317,100 @@ final class WebRendererView: RendererView, WKNavigationDelegate, WKScriptMessage
     }
 
     override func apply(_ options: PlaybackOptions) {
+        super.apply(options)
+        let previous = self.options
         self.options = options
-        guard isVideo, loaded else { return }
+        guard loaded, previous != options else { return }
+        updateMedia()
+        if previous.projectToggles != options.projectToggles, case .page = mode {
+            webView.callAsyncJavaScript("window.__mirageProject?.change(overrides)",
+                                        arguments: ["overrides": WebProjectBridge.overrides(options.projectToggles)],
+                                        in: nil, in: .page, completionHandler: nil)
+        }
+    }
+
+    private func updateMedia() {
         let volume = min(max(options.volume, 0), 1)
-        runScript("window.mirage && mirage.configure('\(options.scaling.cssObjectFit)', \(options.speed), \(volume));")
+        if isVideo {
+            runScript("window.mirage && mirage.configure('\(options.scaling.cssObjectFit)', \(options.speed), \(volume));")
+        } else {
+            runScript("window.__mirageSetVolume?.(\(playing ? volume : 0));")
+        }
     }
 
     override func setPlaying(_ playing: Bool) {
+        super.setPlaying(playing)
+        guard self.playing != playing else { return }
         self.playing = playing
+        guard loaded else { return }
+        updatePlayback()
+    }
+
+    private func updatePlayback() {
+        updateMedia()
         if isVideo {
-            guard loaded else { return }
             runScript(playing ? "window.mirage && mirage.play();" : "window.mirage && mirage.pause();")
-        } else if playing {
-            unfreeze()
+            if playing { scheduleSnapshot() }
         } else {
-            freeze()
+            if case .page = mode {
+                runScript("window.__mirageProject?.pause(\(!playing));")
+            }
+            if mediaSuspended != !playing {
+                mediaSuspended = !playing
+                webView.setAllMediaPlaybackSuspended(mediaSuspended, completionHandler: nil)
+            }
+            if playing {
+                unfreeze()
+                scheduleSnapshot()
+            } else {
+                freeze()
+            }
         }
     }
 
     /// Web pages can't be paused, so a paused page is swapped for a snapshot and the
     /// live view is hidden, which lets WebKit throttle it.
     private func freeze() {
-        guard loaded, freezeView == nil else { return }
-        webView.takeSnapshot(with: nil) { [weak self] image, _ in
-            MainActor.assumeIsolated {
-                guard let self, !self.playing, self.freezeView == nil else { return }
-                let still = NSImageView(frame: self.bounds)
-                still.image = image
-                still.imageScaling = .scaleAxesIndependently
-                still.autoresizingMask = [.width, .height]
-                self.addSubview(still)
-                self.freezeView = still
-                self.webView.isHidden = true
-            }
+        guard loaded, freezeView == nil, freezeTask == nil else { return }
+        // Avoid full-screen snapshots for a renderer that is only fading out.
+        freezeTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, let self else { return }
+            defer { if !Task.isCancelled { self.freezeTask = nil } }
+            guard let image = try? await self.webView.takeSnapshot(configuration: nil),
+                  !Task.isCancelled, !self.playing, self.freezeView == nil else { return }
+            let still = NSImageView(frame: self.bounds)
+            still.image = image
+            still.imageScaling = .scaleAxesIndependently
+            still.autoresizingMask = [.width, .height]
+            self.addSubview(still, positioned: .above, relativeTo: self.webView)
+            self.freezeView = still
+            self.webView.isHidden = true
         }
     }
 
     private func unfreeze() {
+        freezeTask?.cancel()
+        freezeTask = nil
         webView.isHidden = false
         freezeView?.removeFromSuperview()
         freezeView = nil
     }
 
     private func scheduleSnapshot() {
-        guard onSnapshot != nil, !snapshotScheduled else { return }
+        guard loaded, playing, onSnapshot != nil, !snapshotScheduled else { return }
         snapshotScheduled = true
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 1_800_000_000)
-            guard let self, !self.webView.isHidden else { return }
-            self.webView.takeSnapshot(with: nil) { [weak self] image, _ in
+            guard let self, self.loaded, self.onSnapshot != nil else { return }
+            guard self.playing, !self.webView.isHidden else {
+                self.snapshotScheduled = false
+                return
+            }
+            let config = WKSnapshotConfiguration()
+            let scale = self.window?.backingScaleFactor ?? 2
+            config.snapshotWidth = NSNumber(value: min(960 / scale, max(1, self.bounds.width)))
+            self.webView.takeSnapshot(with: config) { [weak self] image, _ in
                 MainActor.assumeIsolated {
                     guard let self, let image else { return }
                     self.onSnapshot?(image)
@@ -281,6 +420,11 @@ final class WebRendererView: RendererView, WKNavigationDelegate, WKScriptMessage
     }
 
     override func tearDown() {
+        super.tearDown()
+        loaded = false
+        projectTask?.cancel()
+        freezeTask?.cancel()
+        onSnapshot = nil
         playing = false
         webView.stopLoading()
         webView.navigationDelegate = nil
@@ -295,13 +439,31 @@ final class WebRendererView: RendererView, WKNavigationDelegate, WKScriptMessage
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         loaded = true
-        if isVideo {
-            apply(options)
-            setPlaying(playing)
-        } else if !playing {
-            freeze()
+        projectTask?.cancel()
+        if case .page(_, let root) = mode, webView.url?.isFileURL == true {
+            projectTask = Task { @MainActor [weak self] in
+                guard let json = await WebProjectBridge.properties(at: root), !Task.isCancelled,
+                      let self, self.loaded else { return }
+                let args: [String: Any] = [
+                    "json": json, "fps": self.window?.screen?.maximumFramesPerSecond ?? 60,
+                    "overrides": WebProjectBridge.overrides(self.options.projectToggles)
+                ]
+                self.webView.callAsyncJavaScript("window.__mirageProject?.configure(json, overrides, fps)",
+                                                 arguments: args, in: nil, in: .page, completionHandler: nil)
+            }
         }
-        scheduleSnapshot()
+        updatePlayback()
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        loaded = false
+        projectTask?.cancel()
+        snapshotScheduled = false
+        // A faulty wallpaper must not continuously restart WebKit.
+        guard Date().timeIntervalSince(lastRecovery) >= 60 else { return }
+        lastRecovery = Date()
+        unfreeze()
+        load()
     }
 
     // MARK: WKScriptMessageHandler

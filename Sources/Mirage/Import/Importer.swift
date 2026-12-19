@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 
 struct ImportFailure: Sendable {
@@ -129,11 +130,12 @@ enum Importer {
                                    paths: LibraryPaths,
                                    signatures: inout Set<String>,
                                    sourceURL: String?,
-                                   preferredName: String? = nil) async throws -> Wallpaper? {
+                                   preferredName: String? = nil,
+                                   workshopID: String? = nil) async throws -> Wallpaper? {
         let fileManager = FileManager.default
         let ext = url.pathExtension.lowercased()
         let size = Int64((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
-        let signature = "\(url.lastPathComponent)|\(size)"
+        let signature = workshopID.map { "workshop:\($0)" } ?? "\(url.lastPathComponent)|\(size)"
         if signatures.contains(signature) { return nil }
 
         if unplayableVideoExtensions.contains(ext) {
@@ -164,6 +166,7 @@ enum Importer {
                 wallpaper.duration = info.duration
                 wallpaper.pixelWidth = info.width
                 wallpaper.pixelHeight = info.height
+                wallpaper.hasAudio = info.hasAudio
                 try? await MediaTools.writeVideoFrame(destination, to: thumbnail, at: min(1.0, info.duration * 0.2), maxPixel: 960)
             } catch {
                 try? fileManager.removeItem(at: destination)
@@ -190,6 +193,7 @@ enum Importer {
                     wallpaper.pixelWidth = info.width
                     wallpaper.pixelHeight = info.height
                     wallpaper.convertedFrom = ext.uppercased()
+                    wallpaper.hasAudio = false
                     try? await MediaTools.writeVideoFrame(destination, to: thumbnail, at: 0, maxPixel: 960)
                 } catch {
                     try? fileManager.removeItem(at: destination)
@@ -230,32 +234,71 @@ enum Importer {
     private static func importWallpaperEngine(_ folder: URL,
                                               paths: LibraryPaths,
                                               signatures: inout Set<String>) async throws -> Wallpaper? {
-        let data = try Data(contentsOf: folder.appendingPathComponent("project.json"))
-        guard let project = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw MediaError.unreadable("Its project.json couldn't be read.")
-        }
-        let type = (project["type"] as? String)?.lowercased() ?? ""
-        let rawTitle = (project["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let title = rawTitle.isEmpty ? prettyName(folder.lastPathComponent) : rawTitle
-        let file = project["file"] as? String
-        let preview = (project["preview"] as? String).map { folder.appendingPathComponent($0) }
-
-        switch type {
-        case "video":
-            guard let file else { throw MediaError.unreadable("“\(title)” doesn't say which video to play.") }
-            return try await importFile(folder.appendingPathComponent(file),
-                                        paths: paths,
-                                        signatures: &signatures,
-                                        sourceURL: nil,
-                                        preferredName: title)
+        let project = try WallpaperProject(folder: folder)
+        let key = project.item.map { "workshop:\($0.id)" }
+        if let key, signatures.contains(key) { return nil }
+        var wallpaper: Wallpaper
+        let videos = videoExtensions.union(webVideoExtensions)
+        switch project.type {
         case "web":
-            return try importWebFolder(folder, entry: file ?? "index.html", name: title, paths: paths, preview: preview)
-        case "scene":
-            throw MediaError.unsupported("“\(title)” is a Wallpaper Engine scene. Scenes only run inside Wallpaper Engine; look for a video version.")
+            let preview = project.preview.flatMap { try? WallpaperProject.file(in: folder, named: $0) }
+            wallpaper = try importWebFolder(folder, entry: project.entry ?? "index.html",
+                                             name: project.title, paths: paths, preview: preview)
+            wallpaper.projectToggles = project.toggles
+        case "video", "scene":
+            let source: URL
+            if project.type == "scene" {
+                let loose = project.standaloneFile(extensions: videos, subfolders: ["videos", "video"])
+                    ?? project.standaloneFile(extensions: ["jpg", "jpeg", "png", "heic", "webp"], subfolders: ["images"])
+                guard let loose else {
+                    throw MediaError.unsupported("“\(project.title)” needs Wallpaper Engine to render its scene. No single playable background was found. Choose a Video or Web item in Discover.")
+                }
+                source = loose
+            } else {
+                guard let entry = project.entry, videos.contains((entry as NSString).pathExtension.lowercased()) else {
+                    throw MediaError.unsupported("“\(project.title)” needs an MP4, MOV, M4V or WebM video.")
+                }
+                source = try WallpaperProject.file(in: folder, named: entry)
+            }
+            guard let media = try await importFile(source, paths: paths, signatures: &signatures,
+                                                   sourceURL: nil, preferredName: project.title,
+                                                   workshopID: project.item?.id) else { return nil }
+            wallpaper = media
+            wallpaper.workshopID = project.item?.id
+            wallpaper.isSceneMedia = project.type == "scene"
+            wallpaper.clock = project.suggestedClock
+            if wallpaper.hasAudio != true,
+               let audio = project.standaloneFile(extensions: ["mp3", "m4a", "wav", "aac", "aif", "aiff", "flac", "ogg", "opus"],
+                                                  subfolders: ["music", "audio", "sounds"]),
+               let tracks = try? await AVURLAsset(url: audio).loadTracks(withMediaType: .audio), !tracks.isEmpty {
+                let name = "\(wallpaper.id.uuidString).soundtrack.\(audio.pathExtension.lowercased())"
+                let destination = paths.media.appendingPathComponent(name)
+                do {
+                    try FileManager.default.copyItem(at: audio, to: destination)
+                    wallpaper.soundtrackName = name
+                } catch {
+                    try? FileManager.default.removeItem(at: destination)
+                    // Roll back the private copy if the soundtrack could not be imported.
+                    for file in [wallpaper.storedName, wallpaper.entryFile].compactMap({ $0 }) {
+                        try? FileManager.default.removeItem(at: paths.media.appendingPathComponent(file))
+                    }
+                    try? FileManager.default.removeItem(at: paths.thumbnail(for: wallpaper.id))
+                    signatures.remove(wallpaper.importSignature ?? "")
+                    throw error
+                }
+            }
         default:
-            let kind = type.isEmpty ? "project" : type
-            throw MediaError.unsupported("“\(title)” is a Wallpaper Engine \(kind), which only runs inside Wallpaper Engine.")
+            throw MediaError.unsupported("Choose a Wallpaper Engine Video or Web project. Executable wallpapers can't run in Mirage.")
         }
+        if let item = project.item {
+            wallpaper.workshopID = item.id
+            wallpaper.sourceURL = item.url.absoluteString
+        }
+        if let key { signatures.insert(key) }
+        if wallpaper.kind.isWeb || wallpaper.kind == .webVideo || wallpaper.hasAudio == true || wallpaper.soundtrackName != nil {
+            wallpaper.volume = 0.25
+        }
+        return wallpaper
     }
 
     private static func importWebFolder(_ folder: URL,
@@ -265,7 +308,22 @@ enum Importer {
                                         preview: URL?) throws -> Wallpaper {
         let id = UUID()
         let stored = id.uuidString
-        try FileManager.default.copyItem(at: folder, to: paths.media.appendingPathComponent(stored, isDirectory: true))
+        guard htmlExtensions.contains((entry as NSString).pathExtension.lowercased()) else {
+            throw MediaError.unsupported("Choose a Web project with an HTML entry page.")
+        }
+        _ = try WallpaperProject.file(in: folder, named: entry)
+        let destination = paths.media.appendingPathComponent(stored, isDirectory: true)
+        let root = folder.resolvingSymlinksInPath().standardizedFileURL.path
+        guard !destination.resolvingSymlinksInPath().path.hasPrefix(root + "/") else {
+            throw MediaError.unsupported("Choose just the folder containing your web wallpaper.")
+        }
+        try WallpaperProject.checkWebFolder(folder)
+        do {
+            try FileManager.default.copyItem(at: folder, to: destination)
+        } catch {
+            try? FileManager.default.removeItem(at: destination)
+            throw error
+        }
         var wallpaper = Wallpaper(id: id, name: name, kind: .webFolder, dateAdded: Date())
         wallpaper.storedName = stored
         wallpaper.entryFile = entry
@@ -291,10 +349,18 @@ enum Importer {
             throw MediaError.unreadable("The server answered with error \(http.statusCode).")
         }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let name = remote.lastPathComponent.isEmpty ? "wallpaper.mp4" : remote.lastPathComponent
+        guard ![".", ".."].contains(name), !name.contains("/"), !name.contains("\0") else {
+            throw MediaError.unreadable("The link has an invalid file name.")
+        }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         let destination = folder.appendingPathComponent(name)
-        try FileManager.default.moveItem(at: temporary, to: destination)
+        do {
+            try FileManager.default.moveItem(at: temporary, to: destination)
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            throw error
+        }
         return destination
     }
 

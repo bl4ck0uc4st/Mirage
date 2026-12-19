@@ -3,81 +3,142 @@ import SwiftUI
 struct LibraryView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var library: LibraryStore
-
-    private let columns = [GridItem(.adaptive(minimum: 232, maximum: 420), spacing: 20, alignment: .top)]
+    @EnvironmentObject private var desktop: DesktopController
+    @AppStorage("libraryListLayout") private var listLayout = false
 
     var body: some View {
         let items = model.visibleWallpapers
-        content(items)
-            .navigationTitle(model.sidebarTitle)
-            .navigationSubtitle(subtitle(items.count))
-            .searchable(text: $model.searchText, placement: .toolbar, prompt: "Search wallpapers")
-            .toolbar { toolbarContent }
-            .inspector(isPresented: $model.showInspector) {
-                InspectorView()
-                    .inspectorColumnWidth(min: 280, ideal: 312, max: 400)
-            }
-    }
-
-    @ViewBuilder
-    private func content(_ items: [Wallpaper]) -> some View {
-        if library.wallpapers.isEmpty {
-            EmptyLibraryView()
-        } else if items.isEmpty {
-            if model.searchText.isEmpty && model.sidebar == .favorites {
-                ContentUnavailableView("No favorites yet",
-                                       systemImage: "heart",
-                                       description: Text("Click the heart on a wallpaper to keep it here and in the menu bar."))
-            } else if model.searchText.isEmpty {
-                ContentUnavailableView("Nothing here yet",
-                                       systemImage: "square.grid.2x2",
-                                       description: Text("Wallpapers of this kind will show up here."))
+        let selectionHidden = model.selectedID.map { id in !items.contains { $0.id == id } } ?? false
+        Group {
+            if library.wallpapers.isEmpty {
+                EmptyLibraryView()
             } else {
-                ContentUnavailableView.search(text: model.searchText)
-            }
-        } else {
-            ScrollView {
-                LazyVGrid(columns: columns, alignment: .leading, spacing: 26) {
-                    ForEach(items) { wallpaper in
-                        WallpaperCard(wallpaper: wallpaper)
+                VStack(spacing: 0) {
+                    layoutBar
+                    if items.isEmpty {
+                        noMatches
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        collection(items)
                     }
                 }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 20)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-                .background(
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .onTapGesture { model.selectedID = nil }
-                )
             }
+        }
+        .navigationTitle(model.sidebarTitle)
+        .navigationSubtitle(items.count == 1 ? "1 wallpaper" : "\(items.count) wallpapers")
+        .searchable(text: $model.searchText, placement: .toolbar, prompt: "Search wallpapers")
+        .toolbar { toolbarContent }
+        .inspector(isPresented: inspectorVisibility) {
+            InspectorView()
+                .inspectorColumnWidth(min: 280, ideal: 312, max: 400)
+        }
+        .onAppear {
+            if model.selectedID == nil, let active = desktop.primaryWallpaperID,
+               items.contains(where: { $0.id == active }) {
+                model.selectedID = active
+            }
+        }
+        .onChange(of: selectionHidden, initial: true) { _, hidden in
+            // Keyboard actions should never affect an item hidden by a filter.
+            if hidden { model.selectedID = nil }
         }
     }
 
-    private func subtitle(_ count: Int) -> String {
-        count == 1 ? "1 wallpaper" : "\(count) wallpapers"
+    private var inspectorVisibility: Binding<Bool> {
+        Binding(get: { model.showInspector && !library.wallpapers.isEmpty },
+                set: { if !library.wallpapers.isEmpty { model.showInspector = $0 } })
     }
 
-    @ToolbarContentBuilder
-    private var toolbarContent: some ToolbarContent {
-        ToolbarItemGroup(placement: .primaryAction) {
+    private var layoutBar: some View {
+        HStack(spacing: 12) {
             Menu {
-                Picker("Sort By", selection: $model.sort) {
+                Picker("Sort by", selection: $model.sort) {
                     ForEach(LibrarySort.allCases) { sort in
                         Text(sort.label).tag(sort)
                     }
                 }
                 .pickerStyle(.inline)
             } label: {
-                Label("Sort", systemImage: "arrow.up.arrow.down")
+                Label(model.sort.label, systemImage: "arrow.up.arrow.down")
+                    .font(.callout.weight(.medium))
             }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
             .help("Sort wallpapers")
+            .accessibilityLabel("Sort by \(model.sort.label)")
+            Spacer(minLength: 0)
+            Picker("Library layout", selection: $listLayout) {
+                Label("Grid", systemImage: "square.grid.2x2").tag(false)
+                Label("List", systemImage: "list.bullet").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .labelStyle(.iconOnly)
+            .labelsHidden()
+            .frame(width: 76)
+            .help("Switch between grid and list")
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 16)
+        .padding(.bottom, 10)
+    }
 
+    private func collection(_ items: [Wallpaper]) -> some View {
+        let sizing: GridItem.Size = listLayout ? .flexible() : .adaptive(minimum: 208, maximum: 430)
+        let columns = [GridItem(sizing, spacing: 18, alignment: .top)]
+        return ScrollViewReader { proxy in
+            ScrollView {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: listLayout ? 4 : 22) {
+                    ForEach(items) { wallpaper in
+                        WallpaperCard(wallpaper: wallpaper, listLayout: listLayout)
+                    }
+                }
+                .padding(.horizontal, listLayout ? 14 : 24)
+                .padding(.top, 8)
+                .padding(.bottom, 22)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .background(Color.clear.contentShape(Rectangle()).onTapGesture { model.selectedID = nil })
+            }
+            .onChange(of: model.selectedID, initial: true) { _, selection in
+                if let selection { proxy.scrollTo(selection) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var noMatches: some View {
+        if !model.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            ContentUnavailableView {
+                Label("No matching wallpapers", systemImage: "magnifyingglass")
+            } description: {
+                Text("Try a name, format, resolution or Steam Workshop ID.")
+            } actions: {
+                Button("Clear Search") { model.searchText = "" }
+            }
+        } else if model.sidebar == .favorites {
+            ContentUnavailableView {
+                Label("No favorites yet", systemImage: "heart")
+            } description: {
+                Text("Click the heart on a wallpaper to keep it here and in the menu bar.")
+            } actions: {
+                Button("View All Wallpapers") { model.sidebar = .all }
+            }
+        } else {
+            ContentUnavailableView {
+                Label("Nothing here yet", systemImage: "square.grid.2x2")
+            } actions: {
+                Button("Import Files…") { model.presentImportPanel() }
+            }
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
             Menu {
                 Button {
                     model.presentImportPanel()
                 } label: {
-                    Label("Import Files…", systemImage: "square.and.arrow.down")
+                    Label("Import Files or Folders…", systemImage: "folder.badge.plus")
                 }
                 Button {
                     model.showAddWebsite = true
@@ -85,6 +146,11 @@ struct LibraryView: View {
                     Label("Add Website…", systemImage: "globe")
                 }
                 Divider()
+                Button {
+                    model.sidebar = .discover
+                } label: {
+                    Label("Steam Workshop", systemImage: "gamecontroller")
+                }
                 Button {
                     model.sidebar = .discover
                     model.scanDownloads()
@@ -96,13 +162,15 @@ struct LibraryView: View {
             } primaryAction: {
                 model.presentImportPanel()
             }
-            .help("Add wallpapers (click), more options (hold)")
+            .labelStyle(.titleAndIcon)
+            .help("Import wallpapers or open the menu for Steam Workshop and websites")
 
             Button {
                 model.showInspector.toggle()
             } label: {
                 Label("Inspector", systemImage: "sidebar.right")
             }
+            .disabled(library.wallpapers.isEmpty)
             .help(model.showInspector ? "Hide inspector" : "Show inspector")
         }
     }
@@ -115,214 +183,266 @@ struct EmptyLibraryView: View {
 
     var body: some View {
         VStack(spacing: 20) {
-            ZStack {
-                Circle()
-                    .fill(Theme.brand)
-                    .frame(width: 104, height: 104)
-                    .shadow(color: Color(red: 0.6, green: 0.3, blue: 0.9).opacity(0.35), radius: 24, x: 0, y: 12)
-                Image(systemName: "sparkles")
-                    .font(.system(size: 44, weight: .medium))
-                    .foregroundStyle(Color.white)
-            }
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 112, height: 112)
+                .accessibilityHidden(true)
             VStack(spacing: 8) {
-                Text("Make your desktop come alive")
+                Text("Add your first wallpaper")
                     .font(.system(size: 26, weight: .bold))
-                Text("Drag in a video, GIF or folder from anywhere, or pick up free wallpapers from the sites in Discover.")
+                Text("Drop a video, image or Wallpaper Engine folder here. Your first wallpaper goes straight to the desktop.")
                     .font(.system(size: 14))
                     .foregroundStyle(Color.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 400)
+                    .frame(maxWidth: 375)
             }
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Button {
                     model.presentImportPanel()
                 } label: {
-                    Label("Import Files…", systemImage: "square.and.arrow.down")
+                    Label("Import Files…", systemImage: "folder.badge.plus")
                 }
                 .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-
                 Button {
                     model.sidebar = .discover
                 } label: {
-                    Label("Discover Wallpapers", systemImage: "sparkles")
+                    Label("Steam Workshop", systemImage: "gamecontroller")
                 }
-                .controlSize(.large)
             }
-            Text("MP4 · MOV · WebM · GIF · Images · Websites · Wallpaper Engine folders")
-                .font(.system(size: 11))
-                .foregroundStyle(Color.secondary.opacity(0.8))
+            .controlSize(.large)
+            Button("Add a website instead") { model.showAddWebsite = true }
+                .buttonStyle(.link)
+            if let sample = Bundle.main.url(forResource: "Blue Hour", withExtension: nil) {
+                Divider().frame(maxWidth: 340)
+                HStack(spacing: 12) {
+                    Image(systemName: "moon.stars.fill")
+                        .font(.title2)
+                        .foregroundStyle(Theme.brand)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Blue Hour").font(.headline)
+                        Text("Live clock, date and optional music")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    Button("Set Wallpaper") { model.importFiles([sample]) }
+                        .disabled(model.importProgress != nil)
+                        .help("Add the included web wallpaper to your library and desktop")
+                }
+                .frame(maxWidth: 360)
+                .multilineTextAlignment(.leading)
+            }
         }
-        .padding(40)
+        .multilineTextAlignment(.center)
+        .padding(30)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
-// MARK: - Card
+// MARK: - Library items
 
-struct WallpaperCard: View {
+/// Browsing always uses still artwork. Only the inspector can start a live preview.
+private struct WallpaperCard: View {
     let wallpaper: Wallpaper
+    let listLayout: Bool
 
     @EnvironmentObject private var model: AppModel
-    @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var desktop: DesktopController
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @LocalState private var hovering = false
-    @LocalState private var previewing = false
-    @LocalState private var hoverTask: Task<Void, Never>? = nil
 
     private var isSelected: Bool { model.selectedID == wallpaper.id }
     private var isActive: Bool { desktop.activeWallpaperIDs.contains(wallpaper.id) }
+    private var onAllDisplays: Bool { desktop.isShowing(wallpaper.id, on: nil) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            artwork
-            caption
+        Group {
+            if listLayout {
+                row
+            } else {
+                VStack(alignment: .leading, spacing: 9) {
+                    artwork
+                    HStack(spacing: 6) {
+                        caption
+                        favoriteButton
+                        moreButton
+                    }
+                    .padding(.leading, 2)
+                }
+            }
         }
         .contentShape(Rectangle())
-        .onHover { inside in hoverChanged(inside) }
-        .gesture(TapGesture(count: 2).onEnded { model.apply(wallpaper) })
+        .onHover { hovering = $0 }
+        .onDisappear { hovering = false }
+        .onTapGesture(count: 2) { model.apply(wallpaper) }
         .simultaneousGesture(TapGesture().onEnded { model.selectedID = wallpaper.id })
         .contextMenu { WallpaperMenuItems(wallpaper: wallpaper) }
-        .onDisappear {
-            hoverTask?.cancel()
-            previewing = false
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(wallpaper.name)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityAction { inspect() }
+        .accessibilityAction(named: "Set as Wallpaper") { model.apply(wallpaper) }
+    }
+
+    private var row: some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
+        return HStack(spacing: 10) {
+            ThumbnailView(wallpaper: wallpaper)
+                .frame(width: 80, height: 45)
+                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .overlay(alignment: .bottomTrailing) {
+                    if isActive {
+                        Image(systemName: "display")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Color.white)
+                            .padding(4)
+                            .background(.black.opacity(0.7), in: Circle())
+                            .padding(3)
+                            .help(desktop.status.label)
+                            .accessibilityLabel("On desktop")
+                    }
+                }
+            caption
+            favoriteButton
+            moreButton
         }
-        .help("Double-click to set as wallpaper")
+        .padding(9)
+        .background(shape.fill(isSelected ? Color.accentColor.opacity(0.13) : Color.primary.opacity(hovering ? 0.06 : 0)))
+        .overlay(shape.strokeBorder(isSelected ? Color.accentColor : Color.clear, lineWidth: 1.5))
     }
 
     private var artwork: some View {
-        Color.black
+        let shape = RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
+        return Color.black
             .aspectRatio(16.0 / 9.0, contentMode: .fit)
             .overlay { ThumbnailView(wallpaper: wallpaper) }
-            .overlay { previewLayer }
-            .overlay(alignment: .bottom) { hoverBar }
-            .overlay(alignment: .topLeading) { badges }
-            .overlay(alignment: .topTrailing) { favoriteButton }
-            .overlay(alignment: .bottomTrailing) { durationBadge }
-            .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+            .overlay(alignment: .topLeading) {
+                if isActive {
+                    Pill(text: "On desktop", dot: desktop.status.tint)
+                        .padding(9)
+                        .help(desktop.status.label)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if let quality = wallpaper.qualityBadge { Pill(text: quality).padding(9) }
+            }
+            .overlay(alignment: .bottom) {
+                if hovering { hoverBar }
+            }
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(Color.primary.opacity(0.13), lineWidth: 0.75))
             .overlay {
-                RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
-                    .strokeBorder(isSelected ? Color.accentColor : Color.primary.opacity(0.1),
-                                  lineWidth: isSelected ? 3 : 1)
+                if isSelected {
+                    shape.inset(by: -3).strokeBorder(Color.accentColor, lineWidth: 2)
+                        .allowsHitTesting(false)
+                }
             }
-            .shadow(color: Color.black.opacity(hovering ? 0.28 : 0.12),
-                    radius: hovering ? 14 : 5,
-                    x: 0,
-                    y: hovering ? 7 : 2)
-            .scaleEffect(hovering ? 1.018 : 1.0)
-            .animation(.spring(response: 0.28, dampingFraction: 0.78), value: hovering)
-            .animation(.easeOut(duration: 0.15), value: isSelected)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
+            .help("Double-click to set as wallpaper")
     }
 
-    @ViewBuilder
-    private var previewLayer: some View {
-        if previewing, wallpaper.kind == .video, let source = library.mediaSource(for: wallpaper) {
-            RendererPreview(source: source,
-                            options: PlaybackOptions(scaling: .fill, speed: wallpaper.speed, volume: 0),
-                            playing: true)
-                .allowsHitTesting(false)
-                .transition(.opacity)
-        }
-    }
-
-    @ViewBuilder
     private var hoverBar: some View {
-        if hovering {
-            HStack(spacing: 8) {
-                Button {
+        HStack(spacing: 6) {
+            Button {
+                if onAllDisplays {
+                    inspect()
+                } else {
                     model.apply(wallpaper)
-                } label: {
-                    Label(isActive ? "Playing" : "Set Wallpaper", systemImage: isActive ? "checkmark" : "play.fill")
                 }
-                .buttonStyle(CapsuleButtonStyle(prominent: !isActive))
+            } label: {
+                Label(onAllDisplays ? "Details" : "Set Wallpaper",
+                      systemImage: onAllDisplays ? "slider.horizontal.3" : "display")
+            }
+            .buttonStyle(CapsuleButtonStyle())
 
-                Spacer(minLength: 0)
+            Spacer(minLength: 0)
 
-                if desktop.displays.count > 1 {
-                    Menu {
-                        ForEach(desktop.displays) { display in
-                            Button("Show on \(display.name)") { model.apply(wallpaper, displayKey: display.id) }
-                        }
-                    } label: {
-                        Image(systemName: "display.2")
+            if desktop.displays.count > 1 {
+                Menu {
+                    ForEach(desktop.displays) { display in
+                        Button("Show on \(display.name)") { model.apply(wallpaper, displayKey: display.id) }
                     }
-                    .menuStyle(.button)
-                    .buttonStyle(CapsuleButtonStyle(prominent: false))
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .help("Choose a display")
+                } label: {
+                    Label("Choose a display", systemImage: "display.2")
+                        .labelStyle(.iconOnly)
                 }
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity)
-            .background(
-                LinearGradient(colors: [Color.clear, Color.black.opacity(0.6)], startPoint: .top, endPoint: .bottom)
-            )
-            .transition(.opacity)
-        }
-    }
-
-    private var badges: some View {
-        HStack(spacing: 5) {
-            if isActive {
-                Pill(text: "On Desktop", dot: Color.green)
-            }
-            if let quality = wallpaper.qualityBadge {
-                Pill(text: quality)
+                .menuStyle(.button)
+                .buttonStyle(CapsuleButtonStyle(prominent: false))
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Choose a display")
             }
         }
-        .padding(8)
-    }
-
-    private var favoriteButton: some View {
-        Button {
-            model.toggleFavorite(wallpaper.id)
-        } label: {
-            Image(systemName: wallpaper.isFavorite ? "heart.fill" : "heart")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(wallpaper.isFavorite ? Color.pink : Color.white)
-                .frame(width: 26, height: 26)
-                .background(Circle().fill(Color.black.opacity(0.45)))
-        }
-        .buttonStyle(.plain)
-        .padding(7)
-        .opacity(wallpaper.isFavorite || hovering ? 1 : 0)
-        .help(wallpaper.isFavorite ? "Remove from Favorites" : "Add to Favorites")
-    }
-
-    @ViewBuilder
-    private var durationBadge: some View {
-        if !hovering, let duration = wallpaper.durationLabel {
-            Pill(text: duration).padding(8)
-        }
+        .padding(10)
+        .background(LinearGradient(colors: [.clear, .black.opacity(0.58)], startPoint: .top, endPoint: .bottom))
+        .transition(.opacity)
     }
 
     private var caption: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 3) {
             Text(wallpaper.name)
                 .font(.system(size: 13, weight: .semibold))
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Text(wallpaper.metadataLine)
-                .font(.system(size: 11))
-                .foregroundStyle(Color.secondary)
-                .lineLimit(1)
+            HStack(spacing: 5) {
+                if wallpaper.hasAudio == true || wallpaper.soundtrackName != nil {
+                    Image(systemName: "music.note")
+                        .accessibilityLabel("Includes audio")
+                        .help("Includes audio")
+                }
+                if wallpaper.clock.face != .off {
+                    Image(systemName: "clock")
+                        .accessibilityLabel(wallpaper.clock.face.rawValue)
+                        .help(wallpaper.clock.face.rawValue)
+                }
+                ViewThatFits(in: .horizontal) {
+                    Text(wallpaper.metadataLine).fixedSize()
+                    Text([wallpaper.formatLabel, wallpaper.qualityBadge, wallpaper.durationLabel]
+                        .compactMap { $0 }.joined(separator: " · ")).fixedSize()
+                    Text([wallpaper.formatLabel, wallpaper.qualityBadge].compactMap { $0 }.joined(separator: " · "))
+                }
+                .monospacedDigit()
+            }
+            .font(.system(size: 11.5))
+            .foregroundStyle(Color.secondary)
         }
-        .padding(.horizontal, 2)
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .help(wallpaper.name + "\n" + wallpaper.metadataLine)
     }
 
-    private func hoverChanged(_ inside: Bool) {
-        hovering = inside
-        hoverTask?.cancel()
-        if inside {
-            hoverTask = Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 350_000_000)
-                guard !Task.isCancelled else { return }
-                withAnimation(.easeIn(duration: 0.25)) { previewing = true }
-            }
-        } else {
-            withAnimation(.easeOut(duration: 0.15)) { previewing = false }
+    private var favoriteButton: some View {
+        let title = wallpaper.isFavorite ? "Remove from Favorites" : "Add to Favorites"
+        return Button {
+            model.toggleFavorite(wallpaper.id)
+        } label: {
+            Image(systemName: wallpaper.isFavorite ? "heart.fill" : "heart")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(wallpaper.isFavorite ? Color.pink : Color.secondary)
+                .frame(width: 24, height: 26)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .help(title)
+    }
+
+    private var moreButton: some View {
+        Menu {
+            WallpaperMenuItems(wallpaper: wallpaper)
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Color.secondary)
+                .frame(width: 24, height: 26)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel("More actions for \(wallpaper.name)")
+        .help("More actions")
+    }
+
+    private func inspect() {
+        model.selectedID = wallpaper.id
+        model.showInspector = true
     }
 }
 
@@ -333,6 +453,10 @@ struct WallpaperMenuItems: View {
     @EnvironmentObject private var desktop: DesktopController
 
     var body: some View {
+        Button("Show Details") {
+            model.selectedID = wallpaper.id
+            model.showInspector = true
+        }
         Button("Set as Wallpaper") { model.apply(wallpaper) }
         if desktop.displays.count > 1 {
             Menu("Show On") {

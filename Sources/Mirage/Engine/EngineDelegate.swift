@@ -8,6 +8,7 @@ final class EngineDelegate: NSObject, NSApplicationDelegate {
 
     private var player: WallpaperPlayer?
     private var statusItem: StatusItemController?
+    private var idleExit: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
 
     static func run() {
@@ -32,17 +33,12 @@ final class EngineDelegate: NSObject, NSApplicationDelegate {
 
         let library = LibraryStore(readOnly: true)
         let player = WallpaperPlayer(library: library)
-        guard !player.assignments.isEmpty else {
-            // Nothing to show, for example at login after the wallpaper was turned off.
-            NSApp.terminate(nil)
-            return
-        }
         self.player = player
 
         let statusItem = StatusItemController(player: player, library: library)
         self.statusItem = statusItem
         player.onChange = { [weak statusItem] in statusItem?.refresh() }
-        player.onEmpty = { NSApp.terminate(nil) }
+        player.onEmpty = { [weak self] in self?.scheduleIdleExit() }
 
         listen(to: .stateChanged) { player, _ in player.reloadState() }
         listen(to: .libraryChanged) { player, _ in player.reloadLibrary() }
@@ -51,7 +47,25 @@ final class EngineDelegate: NSObject, NSApplicationDelegate {
         listen(to: .statusRequest) { player, _ in player.postStatus() }
 
         player.start()
+        // Catch an assignment made between reading state.json and subscribing.
+        player.reloadState()
         player.postStatus()
+    }
+
+    /// A quick Off → Set can race the process exiting. Recheck persisted state
+    /// while still listening, so the new wallpaper always has an engine.
+    private func scheduleIdleExit() {
+        idleExit?.cancel()
+        idleExit = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !Task.isCancelled, let player = self?.player else { return }
+            player.reloadState()
+            if player.assignments.isEmpty { NSApp.terminate(nil) }
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
     }
 
     func applicationWillTerminate(_ notification: Notification) {

@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import SwiftUI
 
 struct SettingsView: View {
@@ -17,57 +18,38 @@ struct SettingsView: View {
     @AppStorage(Pref.rotationFavoritesOnly) private var rotationFavoritesOnly = true
 
     @LocalState private var launchAtLogin = LoginItem.isEnabled
+    @LocalState private var needsApproval = LoginItem.needsApproval
     @LocalState private var librarySize = "Calculating…"
 
     var body: some View {
         Form {
-            Section("General") {
-                Toggle(isOn: $launchAtLogin) {
-                    SettingLabel("Start live wallpaper at login",
-                                 "Starts the background player only. This window stays closed.")
-                }
-                LabeledContent {
-                    Text(desktop.engineRunning ? "Running" : "Not running")
-                        .foregroundStyle(Color.secondary)
-                } label: {
-                    SettingLabel("Background player",
-                                 "Mirage Engine plays your wallpaper, so it keeps going after you quit Mirage. To stop it, use Turn Off Live Wallpaper or the menu bar icon.")
-                }
+            backgroundPlayback
+
+            Section("Desktop") {
                 Toggle(isOn: $syncSystemWallpaper) {
                     SettingLabel("Match the macOS wallpaper",
-                                 "Sets a still from your live wallpaper as the regular wallpaper, so Mission Control, Space switches and the lock screen match.")
+                                 "Use a still frame in Mission Control and on the lock screen.")
                 }
                 Toggle(isOn: $hideDesktopIcons) {
-                    SettingLabel("Hide desktop icons", "Draws the wallpaper above your desktop files for a clean look.")
+                    SettingLabel("Hide desktop icons", "The wallpaper covers your files. They stay available in Finder.")
+                }
+                Toggle(isOn: $muteAll) {
+                    SettingLabel("Mute all wallpapers", "Keep the sound levels you set for each wallpaper.")
                 }
             }
 
-            Section("Battery & Performance") {
+            Section {
                 Toggle(isOn: $pauseWhenCovered) {
                     SettingLabel("Pause when windows cover the desktop",
-                                 "Full-screen apps and maximised windows hide the wallpaper anyway.")
+                                 "Each display resumes as soon as you can see its wallpaper.")
                 }
-                Toggle(isOn: $pauseInLowPower) {
-                    SettingLabel("Pause in Low Power Mode", nil)
-                }
-                Toggle(isOn: $pauseOnBattery) {
-                    SettingLabel("Pause on battery power", "Plays again as soon as you plug in.")
-                }
-                Toggle(isOn: $pauseWhenHot) {
-                    SettingLabel("Pause when your Mac is running hot", nil)
-                }
-                LabeledContent("Right now") {
-                    HStack(spacing: 6) {
-                        Circle().fill(desktop.status.tint).frame(width: 7, height: 7)
-                        Text(desktop.status.label).foregroundStyle(Color.secondary)
-                    }
-                }
-            }
-
-            Section("Sound") {
-                Toggle(isOn: $muteAll) {
-                    SettingLabel("Mute all wallpapers", "Overrides the sound level set on each wallpaper.")
-                }
+                Toggle("Pause in Low Power Mode", isOn: $pauseInLowPower)
+                Toggle("Pause on battery power", isOn: $pauseOnBattery)
+                Toggle("Pause when your Mac is running hot", isOn: $pauseWhenHot)
+            } header: {
+                Text("Battery & Performance")
+            } footer: {
+                Text("Mirage plays the original video file. These settings save energy by pausing playback.")
             }
 
             Section("Shuffle") {
@@ -80,45 +62,92 @@ struct SettingsView: View {
                     Text("Every day").tag(1440)
                 }
                 Toggle(isOn: $rotationFavoritesOnly) {
-                    SettingLabel("Shuffle favorites only", "Falls back to your whole library if you have fewer than two favorites.")
+                    SettingLabel("Shuffle favorites only", "Uses your whole library if you have fewer than two favorites.")
                 }
             }
 
             Section("Library") {
                 LabeledContent("Wallpapers", value: "\(library.wallpapers.count)")
                 LabeledContent("Space used", value: librarySize)
-                HStack {
-                    Button("Show Library in Finder") {
-                        NSWorkspace.shared.activateFileViewerSelecting([library.paths.root])
-                    }
-                    Spacer()
-                    Button("Turn Off Live Wallpaper") {
-                        model.turnOff()
-                    }
-                    .disabled(desktop.assignments.isEmpty)
+                Button("Show Library in Finder", systemImage: "folder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([library.paths.root])
                 }
             }
 
             Section("About") {
-                LabeledContent("Version", value: appVersion)
-                Text("Wallpapers are copied into Mirage's library, so they keep playing even if you delete the downloads.")
+                LabeledContent("Mirage", value: appVersion)
+                Text("Imported files are copied into your library. You can move or delete the originals.")
                     .font(.caption)
                     .foregroundStyle(Color.secondary)
             }
         }
         .formStyle(.grouped)
         .navigationTitle("Settings")
-        .onChange(of: launchAtLogin) { _, newValue in
-            LoginItem.set(newValue)
-            let actual = LoginItem.isEnabled
-            if actual != newValue { launchAtLogin = actual }
+        .onAppear { refreshStatus() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshStatus()
         }
-        .onAppear {
-            desktop.refreshEngineRunning()
+        .task(id: library.wallpapers.count) { @MainActor in
+            let size = await LibrarySize.formatted(library.paths.root)
+            if !Task.isCancelled { librarySize = size }
         }
-        .task { @MainActor in
-            librarySize = await LibrarySize.formatted(library.paths.root)
+    }
+
+    private var backgroundPlayback: some View {
+        Section("Background Playback") {
+            LabeledContent {
+                if desktop.engineRunning {
+                    StatusChip(status: desktop.status)
+                } else {
+                    Text("Not running").foregroundStyle(.secondary)
+                }
+            } label: {
+                SettingLabel("Mirage Engine", "Your wallpaper keeps playing when you close or quit Mirage. Use the menu bar to control it.")
+            }
+            if !desktop.assignments.isEmpty {
+                HStack {
+                    Text(playbackDetail)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                    Spacer()
+                    if !desktop.engineRunning {
+                        Button("Start Player") { EngineLink.launchEngine() }
+                    }
+                    Button("Turn Off Live Wallpaper") { model.turnOff() }
+                }
+            }
+            Toggle(isOn: Binding(get: { launchAtLogin }, set: updateLogin)) {
+                SettingLabel("Start live wallpaper at login", "Start the player with the library window closed.")
+            }
+            if needsApproval {
+                HStack {
+                    Label("Allow Mirage to run in the background in System Settings.", systemImage: "info.circle")
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
+                }
+            }
         }
+    }
+
+    private var playbackDetail: String {
+        if case .paused(let reason) = desktop.status, reason != .user { return reason.label }
+        if let item = library.wallpaper(desktop.primaryWallpaperID) { return item.name }
+        let count = desktop.activeDisplayCount
+        return count == 1 ? "1 display" : "\(count) displays"
+    }
+
+    private func updateLogin(_ enabled: Bool) {
+        if !LoginItem.set(enabled) {
+            model.showToast("Couldn’t update Login Items. Check System Settings.", symbol: "exclamationmark.triangle", isError: true)
+        }
+        refreshStatus()
+    }
+
+    private func refreshStatus() {
+        desktop.refreshEngineRunning()
+        launchAtLogin = LoginItem.isEnabled
+        needsApproval = LoginItem.needsApproval
     }
 
     private var appVersion: String {
@@ -152,18 +181,22 @@ private struct SettingLabel: View {
 
 enum LibrarySize {
     static func formatted(_ folder: URL) async -> String {
-        let bytes = await Task.detached(priority: .utility) { () -> Int64 in
-            measure(folder)
-        }.value
+        let worker = Task.detached(priority: .utility) { measure(folder) }
+        let bytes = await withTaskCancellationHandler {
+            await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
         return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
     private static func measure(_ folder: URL) -> Int64 {
         let keys: [URLResourceKey] = [.totalFileAllocatedSizeKey, .isRegularFileKey]
         guard let enumerator = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: keys) else { return 0 }
+        let requested = Set(keys)
         var total: Int64 = 0
-        while let url = enumerator.nextObject() as? URL {
-            guard let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true else { continue }
+        while !Task.isCancelled, let url = enumerator.nextObject() as? URL {
+            guard let values = try? url.resourceValues(forKeys: requested), values.isRegularFile == true else { continue }
             total += Int64(values.totalFileAllocatedSize ?? 0)
         }
         return total

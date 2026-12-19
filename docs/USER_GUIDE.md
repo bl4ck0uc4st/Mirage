@@ -9,6 +9,7 @@ Everything Mirage can do, in the order you'll probably need it. For installing, 
 - [Setting a wallpaper](#setting-a-wallpaper)
 - [Several displays](#several-displays)
 - [Fill, speed and sound](#fill-speed-and-sound)
+- [Clock and date](#clock-and-date)
 - [Favorites and shuffle](#favorites-and-shuffle)
 - [The menu bar icon](#the-menu-bar-icon)
 - [Quitting, pausing and turning off](#quitting-pausing-and-turning-off)
@@ -23,7 +24,7 @@ The welcome screen explains the basics and has one choice: **Start live wallpape
 
 ## Getting wallpapers
 
-Mirage doesn't come with wallpapers. It plays files you download, so you can use any site you like.
+In an empty library, choose **Set Wallpaper** beside **Blue Hour** for the included clock wallpaper. In its inspector, switch **Music** on for soft ambient chords. You can also add any compatible files you download.
 
 1. Open the **Discover** tab (⌘3).
 2. Click a site card. It opens in your browser.
@@ -48,14 +49,15 @@ What happens when you add something:
 - Mirage copies it into its own library, so deleting or moving the original is fine.
 - GIFs, animated PNGs and WebPs are converted to MP4 once. Video uses far less CPU and memory than animated images.
 - Adding the same file twice is caught and skipped.
-- Your very first wallpaper goes straight onto the desktop.
+- Your first wallpaper goes straight onto the desktop. If Mirage finds only a scene’s separate media, it adds that to the library for you to review first.
 
 ## The library window
 
 - **Sidebar:** All Wallpapers, Favorites, Videos, Web & HTML, Still Images, Discover and Settings. The card at the bottom shows what's playing, with pause and shuffle buttons.
-- **Grid:** hover a video card to preview it. Badges show the quality (4K, 1080p) and length.
-- **Toolbar:** search by name, site or format; sort by Recently Added, Name or Length; the **+** button adds wallpapers or a website; the right-hand button shows or hides the inspector (⌥⌘I).
-- **Inspector:** a live preview, the name (click to rename), details like resolution, size and where it was downloaded from, and the controls described below.
+- Switch between **Grid** and **List** above the collection. Badges show the detected resolution, and icons mark audio tracks and native clocks.
+- Search for a name, website, format, quality such as **4K**, or a Workshop item ID. The sort menu offers Recently Added, Name and Length.
+- Use **Add** to import files, find Steam projects or check Downloads. The inspector button (⌥⌘I) shows the selected wallpaper’s controls.
+- Choose **Preview** to start a silent live preview. Click **Stop preview** to release it. Click the name to rename the wallpaper. Expand **File details** for the source resolution and file size.
 
 ## Setting a wallpaper
 
@@ -73,9 +75,15 @@ Each wallpaper has its own settings in the inspector:
 
 - **Fill** covers the screen and crops the edges. **Fit** shows the whole video with bars if the shapes differ. **Stretch** fills the screen and distorts.
 - **Speed** from a quarter speed up to double.
-- **Sound** level. Wallpapers start muted. **Mute all wallpapers** in Settings overrides this.
+- **Sound** adjusts the volume of the wallpaper on your desktop. Regular videos start muted. Wallpaper Engine imports with sound controls start at 25%. A soundtrack included as one separate, playable audio file may accompany a video or image. The speaker button in the sidebar or **Mute all wallpapers** in Settings overrides all individual levels.
 
 Changes show on the desktop right away.
+
+## Clock and date
+
+For a Web project, try **Workshop Controls** first. When a project exposes common clock, date or music switches, these controls use the author’s own design. The project may need its music switch and a nonzero wallpaper volume.
+
+To add Mirage’s clock to any wallpaper, choose **Desktop Overlay → Clock**. Pick **Time**, **Date** or **Time & Date**, then choose where to place it. Use **Off** when the project already shows a clock. This setting belongs to that wallpaper and survives quitting the library.
 
 ## Favorites and shuffle
 
@@ -103,7 +111,7 @@ The icon belongs to Mirage Engine, so it stays there after you quit the Mirage w
 - **Turn Off Live Wallpaper** (menu bar menu, Playback menu, or Settings): the desktop goes back to the regular macOS wallpaper and Mirage Engine quits.
 - **Quit and Turn Off** (⌥⌘Q, or hold ⌥ in the Mirage menu): both at once.
 
-Mirage also pauses on its own. You'll see the reason in the menu bar menu and in Settings → **Right now**:
+Mirage also pauses on its own. You'll see the reason in the menu bar menu and in Settings → **Background Playback**:
 
 | Status | Why |
 | --- | --- |
@@ -117,23 +125,20 @@ Mirage also pauses on its own. You'll see the reason in the menu bar menu and in
 
 Open with **⌘,** or the Settings item in the sidebar.
 
-**General**
+**Background Playback and Desktop**
 - *Start live wallpaper at login:* starts only Mirage Engine at login.
-- *Background player:* shows whether Mirage Engine is running.
+- **Mirage Engine** shows playback status. If you have a wallpaper selected and the player is stopped, click **Start Player**. Use **Turn Off Live Wallpaper** to clear the desktop.
 - *Match the macOS wallpaper:* sets a still frame as your regular wallpaper, so Mission Control, Space switches and the lock screen match.
 - *Hide desktop icons:* draws the wallpaper above your desktop files for a clean look. Your files are still there.
 
 **Battery & Performance**
 - *Pause when windows cover the desktop*, *Pause in Low Power Mode*, *Pause on battery power*, *Pause when your Mac is running hot.*
 
-**Sound**
-- *Mute all wallpapers.*
-
 **Shuffle**
 - *Change wallpaper* and *Shuffle favorites only*, described above.
 
 **Library**
-- How many wallpapers you have and how much space they use, **Show Library in Finder**, and **Turn Off Live Wallpaper**.
+- How many wallpapers you have and how much space they use, and **Show Library in Finder**.
 
 ## Removing wallpapers
 
@@ -141,7 +146,11 @@ Select a wallpaper and press **⌘⌫**, or use **Remove from Library…** in th
 
 ## Steam Workshop wallpapers
 
-Subscribing on the Steam Workshop doesn't download anything on a Mac. Steam only downloads Workshop items into Wallpaper Engine, which runs on Windows, and only for an account that owns it. If you own Wallpaper Engine, see [Steam Workshop](../README.md#steam-workshop) in the README for the SteamCMD steps. Only **Video** and **Web** items work; **Scene** items need Wallpaper Engine itself.
+Paste an item link or ID into **Discover**. You can also paste the link in the library with ⌘V. Use **Add** for downloaded items or **Show in Library** for an existing import. If the files are elsewhere, click **Choose Folder** and point it at the project containing `project.json`. See the [Steam guide](../README.md#steam-workshop) for downloads through Steam or SteamCMD.
+
+Use **Browse Workshop → Web Clocks** to find projects that display live time. Web content runs in WebKit and compatibility varies. Import only projects you trust. A Web project may fetch its own online content. Mirage skips external file references, and the wallpaper cannot click or type on your behalf.
+
+The **Include scenes** switch reveals scene projects. **Check Media** looks for a separate playable video or image, ignoring preview art. These imports only include that media, compatible audio and recognized clock settings. Effects and scripts inside `scene.pkg` require Wallpaper Engine.
 
 ## Updating and uninstalling
 

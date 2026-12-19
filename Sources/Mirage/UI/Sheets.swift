@@ -17,7 +17,7 @@ struct OnboardingView: View {
             VStack(spacing: 6) {
                 Text("Welcome to Mirage")
                     .font(.system(size: 28, weight: .bold))
-                Text("Live wallpapers for your Mac, from any site, in the formats you'll actually find.")
+                Text("Make your desktop yours with videos, web wallpapers and live clocks.")
                     .font(.system(size: 14))
                     .foregroundStyle(Color.secondary)
                     .multilineTextAlignment(.center)
@@ -26,7 +26,7 @@ struct OnboardingView: View {
                 FeatureRow(symbol: "square.and.arrow.down.on.square.fill",
                            color: Color.purple,
                            title: "Bring your own wallpapers",
-                           text: "Drag in MP4, MOV, WebM or GIF files, folders, or a website. Discover lists good free sources.")
+                           text: "Drop a video or folder here. Paste a Steam Workshop link in Discover to find Wallpaper Engine projects.")
                 FeatureRow(symbol: "leaf.fill",
                            color: Color.green,
                            title: "Easy on your battery",
@@ -103,7 +103,7 @@ struct AddWebsiteSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Add a Website")
                         .font(.system(size: 17, weight: .semibold))
-                    Text("Any page can be a live wallpaper: animated art, shaders, dashboards.")
+                    Text("Add a web page or look up a Steam Workshop item.")
                         .font(.system(size: 12.5))
                         .foregroundStyle(Color.secondary)
                 }
@@ -112,14 +112,14 @@ struct AddWebsiteSheet: View {
                 .textFieldStyle(.roundedBorder)
                 .focused($focused)
                 .onSubmit { add() }
-            Text("Pages on your desktop are view-only. Clicks go to your desktop, not the page.")
+            Text("Web wallpapers are view-only. Steam links open in Discover.")
                 .font(.caption)
                 .foregroundStyle(Color.secondary)
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button("Add Website") { add() }
+                Button(WorkshopItem(address) == nil ? "Add Website" : "Find in Discover") { add() }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
                     .disabled(address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

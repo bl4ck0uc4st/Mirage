@@ -45,6 +45,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/$APP_NAME" "$APP/Contents/MacOS/$APP_NAME"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+cp -R "$ROOT/Resources/Blue Hour" "$APP/Contents/Resources/Blue Hour"
 
 # Mirage Engine, the background player, is the same program in its own small bundle.
 # It checks its bundle ID at launch and runs without the library window.

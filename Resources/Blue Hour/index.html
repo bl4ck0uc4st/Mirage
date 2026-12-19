@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blue Hour</title>
+<style>
+  * { box-sizing: border-box }
+  body {
+    margin: 0; height: 100vh; overflow: hidden; text-align: center; color: #fffaf7;
+    background: radial-gradient(ellipse 53% 40% at 67% 66%, #ffdb9c 0%, #ffa28d9a 46%, transparent 95%),
+      linear-gradient(#101434, #394382 31%, #926fa6 53%, #f29a9d 65%, #ab73a5 80%, #312957);
+  }
+  header {
+    position: absolute; inset: 15% 0 auto; font-family: system-ui, sans-serif;
+    text-shadow: 0 0.1em 0.8em #100e3380;
+  }
+  time { font-size: min(11vw, 14vh); font-weight: 250; line-height: 1; letter-spacing: -0.048em }
+  #date { font-size: min(2.6vw, 2vh); font-weight: 500; letter-spacing: 0.2em; margin-top: 2.4vh; text-transform: uppercase }
+  #sun {
+    position: absolute; top: 52%; left: 67%; width: 14vmin; aspect-ratio: 1;
+    border-radius: 50%; transform: translateX(-50%); background: linear-gradient(#fffde2, #ffdfad);
+    box-shadow: 0 0 8vmin #ffc07880;
+  }
+  svg { position: absolute; inset: 0; width: 100%; height: 100% }
+  #stars, #ripples { animation: shimmer 6s ease-in-out alternate infinite }
+  #ripples { animation-duration: 4s }
+  @keyframes shimmer { from { opacity: 0.35 } to { opacity: 0.88 } }
+  .paused #stars, .paused #ripples { animation-play-state: paused }
+  @media (prefers-reduced-motion: reduce) { #stars, #ripples { animation: none } }
+</style>
+<div id="sun"></div>
+<svg viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">
+  <defs>
+    <linearGradient id="water" x2="0" y2="1">
+      <stop stop-color="#ef9b9b"/><stop offset="0.47" stop-color="#815993"/><stop offset="1" stop-color="#2b2456"/>
+    </linearGradient>
+    <path id="ridge" d="M0 433 127 462 203 521 270 525 408 583 536 555 617 580 678 575 815 616 922 631 873 644H0Z"/>
+    <path id="shore" d="M1600 448 1538 466 1457 536 1420 532 1335 573 1280 585 1211 625 1166 635 1207 642H1600Z"/>
+  </defs>
+  <g id="stars" fill="#fff8f0"></g>
+  <path fill="#805f93" opacity=".62" d="M0 500 183 540 381 490 440 505 523 471 601 508 637 504 714 539 779 531 862 581 978 592 1079 612 1222 557 1275 545 1378 474 1600 450V662H0Z"/>
+  <path fill="#56497e" d="M0 483 270 504 432 567 591 533 750 595 811 580 910 610 1034 624 1122 618 1214 588 1304 543 1361 544 1471 490 1600 460V667H0Z"/>
+  <path fill="url(#water)" d="M0 630H1600V900H0Z"/>
+  <use href="#ridge" fill="#2c2959"/><use href="#shore" fill="#372b5b"/>
+  <g transform="translate(0 1280) scale(1 -.99)" opacity=".35" fill="#3e2c68">
+    <use href="#ridge"/><use href="#shore"/>
+  </g>
+  <g id="ripples" fill="#ffe1b3"></g>
+  <path fill="#19183d" d="M0 515 117 554 197 613 318 646 415 656 467 677 552 685 614 697 427 711 237 774 0 821Z"/>
+  <path fill="#1a183e" d="M1600 531 1528 556 1467 627 1370 647 1314 677 1236 690 1375 710 1510 743 1600 750Z"/>
+  <path fill="#0e102e" d="M0 588Q136 680 212 689L326 731 565 770 701 836 967 900H0ZM1600 627 1546 692 1403 749 1287 809 1095 839 923 900H1600Z"/>
+</svg>
+<header><time></time><div id="date"></div></header>
+<script>
+  // Fixed seed keeps the light on the water in the same place after a restart.
+  let seed = 8501;
+  function random() { seed = seed * 16807 % 2147483647; return seed / 2147483647 }
+  function dot(id, x, y, rx, ry) {
+    const el = document.createElementNS('http://www.w3.org/2000/svg', 'ellipse');
+    for (const [k,v] of Object.entries({cx:x, cy:y, rx, ry, opacity:0.25+random()*0.75})) el.setAttribute(k,v);
+    document.getElementById(id).appendChild(el);
+  }
+  for (let i=0; i<165; i++) {
+    const r = 0.55 + random()*1.15;
+    dot('stars', random()*1600, random()*415, r, r);
+  }
+  for (let i=0; i<70; i++) {
+    const t = random();
+    dot('ripples',1072+(random()-.5)*(55+260*t),632+t*195, 3+random()*28, .45+random()*1.35);
+  }
+  const clock = document.querySelector('time'), date = document.querySelector('#date');
+  const options = {showclock:true, showdate:true, music:false};
+  let timer, nextChord, audio, paused = false, chord = 0;
+  function refresh() {
+    clearTimeout(timer);
+    const now = new Date();
+    clock.hidden = !options.showclock;
+    date.hidden = !options.showdate;
+    clock.textContent = now.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+    date.textContent = now.toLocaleDateString([], {weekday:'long', month:'long', day:'numeric'});
+    if (!paused && (options.showclock || options.showdate)) timer = setTimeout(refresh, 60010 - Date.now()%60000);
+  }
+  // Optional, locally synthesized chords. No network access or audio input.
+  function playChord() {
+    const score = [[146.83,220,277.18,369.99],[110,164.81,246.94,329.63],
+                   [123.47,185,220,293.66],[98,146.83,246.94,329.63]];
+    score[chord++ % score.length].forEach((pitch, index) => {
+      const t = audio.currentTime + index*0.55;
+      const note = audio.createOscillator(), envelope = audio.createGain();
+      note.frequency.value = pitch;
+      envelope.gain.setValueAtTime(0,t);
+      envelope.gain.linearRampToValueAtTime(0.055,t+1.6);
+      envelope.gain.exponentialRampToValueAtTime(0.0001,t+8);
+      note.connect(envelope).connect(audio.destination);
+      note.start(t);
+      note.stop(t+8);
+    });
+    nextChord = setTimeout(playChord,7000);
+  }
+  function sync() {
+    refresh();
+    document.body.classList.toggle('paused',paused);
+    if (options.music && !paused) {
+      if (!audio) { audio = new AudioContext(); playChord() }
+      audio.resume().catch(() => {});
+    } else if (audio) {
+      clearTimeout(nextChord);
+      audio.close().catch(() => {});
+      audio = null;
+    }
+  }
+  window.wallpaperPropertyListener = {
+    applyUserProperties(changes) {
+      for (const key of Object.keys(options)) if (changes[key]) options[key] = changes[key].value;
+      sync();
+    },
+    setPaused(value) { paused = value; sync() }
+  };
+  refresh();
+</script>
+</html>
