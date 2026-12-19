@@ -13,6 +13,8 @@ enum WallpaperKind: String, Codable, CaseIterable, Sendable {
     case website
     /// A local HTML wallpaper (a folder with index.html, or a Wallpaper Engine web project).
     case webFolder
+    /// A local 2D Wallpaper Engine package, interpreted by Mirage.
+    case scene
 
     var label: String {
         switch self {
@@ -21,6 +23,7 @@ enum WallpaperKind: String, Codable, CaseIterable, Sendable {
         case .image: return "Still Image"
         case .website: return "Website"
         case .webFolder: return "HTML Wallpaper"
+        case .scene: return "Scene"
         }
     }
 
@@ -30,6 +33,7 @@ enum WallpaperKind: String, Codable, CaseIterable, Sendable {
         case .image: return "photo"
         case .website: return "globe"
         case .webFolder: return "chevron.left.forwardslash.chevron.right"
+        case .scene: return "square.3.layers.3d"
         }
     }
 
@@ -93,6 +97,7 @@ struct Wallpaper: Identifiable, Codable, Hashable, Sendable {
     var cyberDeck: CyberDeckSettings? = nil
     var soundtrackName: String? = nil
     var isSceneMedia = false
+    var sceneNotes: String? = nil
 }
 
 extension Wallpaper {
@@ -123,6 +128,7 @@ extension Wallpaper {
         projectToggles = (try? c.decode([ProjectToggle].self, forKey: .projectToggles)) ?? []
         cyberDeck = try? c.decode(CyberDeckSettings.self, forKey: .cyberDeck)
         soundtrackName = try c.decodeIfPresent(String.self, forKey: .soundtrackName)
+        sceneNotes = try c.decodeIfPresent(String.self, forKey: .sceneNotes)
         isSceneMedia = try c.decodeIfPresent(Bool.self, forKey: .isSceneMedia) ?? false
     }
 
@@ -164,6 +170,7 @@ extension Wallpaper {
         switch kind {
         case .website: return "Website"
         case .webFolder: return "HTML"
+        case .scene: return "Scene · PKG"
         case .webVideo: return "WebM"
         case .video, .image:
             if let convertedFrom { return convertedFrom }
@@ -251,6 +258,7 @@ struct ClockSettings: Codable, Equatable, Hashable, Sendable {
 enum MediaSource: Equatable, Sendable {
     case video(URL)
     case image(URL)
+    case scene(URL)
     case webVideo(page: URL, readAccess: URL)
     case localWeb(page: URL, readAccess: URL)
     case website(URL)
@@ -318,5 +326,5 @@ enum PlaybackStatus: Equatable, Sendable {
 }
 
 enum SidebarItem: Hashable, Sendable {
-    case all, favorites, videos, web, images, discover, settings
+    case all, favorites, videos, web, images, scenes, discover, settings
 }

@@ -15,7 +15,7 @@ Set a video, photo, live web page or compatible Wallpaper Engine project behind 
 
 ## Highlights
 
-- **Plays what you download.** MP4, MOV and M4V (H.264, HEVC, AV1), WebM, GIF, animated PNG and WebP, still images, websites, HTML folders, and Wallpaper Engine video and web projects.
+- **Plays what you download.** MP4, MOV and M4V (H.264, HEVC, AV1), WebM, GIF, animated PNG and WebP, still images, websites, HTML folders, and compatible Wallpaper Engine Video, Web and 2D Scene projects.
 - **Keeps playing after you quit.** The wallpaper runs in **Mirage Engine**, a small background player. Close the Mirage window or press ⌘Q and the wallpaper stays.
 - **Easy on your battery.** Playback pauses by itself when windows cover the desktop, when your Mac is locked, asleep or running hot, in Low Power Mode, and (if you want) on battery.
 - **Every display.** Use one wallpaper everywhere or a different one on each screen.
@@ -112,7 +112,7 @@ To stop the wallpaper completely, choose **Turn Off Live Wallpaper** from the me
 | WebM | Played through WebKit. |
 | JPG, PNG, HEIC, WebP | Still wallpapers. |
 | Websites and HTML folders | View-only on the desktop. |
-| Wallpaper Engine folders | Drop the folder containing `project.json`. Video and Web projects are supported. Some scenes include a separate background file Mirage can import. |
+| Wallpaper Engine folders | Drop the project folder or its `scene.pkg` file. Mirage supports Video, Web and selected 2D Scene projects. |
 
 MKV and AVI files can't be played by macOS; download the MP4 version instead.
 
@@ -137,7 +137,7 @@ Check each site's license. Most allow personal use only.
 
 ### Steam Workshop
 
-1. Sign in to Steam with an account that owns Wallpaper Engine. Open **Discover → Browse Workshop** and choose a video or web wallpaper.
+1. Sign in to Steam with an account that owns Wallpaper Engine. Open **Discover → Browse Workshop** and choose a Video, Web or Scene wallpaper.
 2. Paste its link in Discover. Mirage checks for an existing copy and requests missing items through Steam. For a typed ID, press Return or click **Download**.
 3. When **Downloaded** appears, click **Add**. Use **Show in Library** for an existing import. **Choose Folder** also accepts a custom Steam library project or a complete `431960` folder.
 4. If Steam cannot start the download, expand **Manual download options** for the Steam console and [SteamCMD](https://developer.valvesoftware.com/wiki/SteamCMD) alternatives. Steam controls availability and handles sign-in.
@@ -146,7 +146,9 @@ Check each site's license. Most allow personal use only.
 
 **[Cyber Deck](https://steamcommunity.com/sharedfiles/filedetails/?id=3834380877)** has its own [controls in the library](docs/USER_GUIDE.md#cyber-deck). Edit six clocks, weather, panels and markets. Turn on **Now playing** sources to share song details from Spotify, Apple Music or YouTube Music in Chrome with the wallpaper. Spotify audio bars are optional.
 
-**What needs Wallpaper Engine** — [Wallpaper Engine has no native macOS version](https://help.wallpaperengine.io/en/functionality/linuxmacos.html). Mirage cannot run SceneScript, render packed scene effects, execute Windows apps or supply a general Windows media session. **Check Media** can import a separate video or image from a scene when available. Mirage identifies that fallback and leaves the Workshop preview alone.
+**2D scenes** — Import a compatible `scene.pkg` or select **Add** in Discover. Open **Scenes → Scene controls** to customize supported clock, date, motion, light ray and lightning settings. Mirage reads the original image layers, masks and fonts. Native effects can look different from Wallpaper Engine. See the [scene guide](docs/USER_GUIDE.md#2d-scenes).
+
+**What needs Wallpaper Engine** — [Wallpaper Engine has no native macOS version](https://help.wallpaperengine.io/en/functionality/linuxmacos.html). Mirage skips SceneScript, custom shaders, unsupported layers and Windows apps. If a packed scene cannot be rendered, Mirage checks for a separate background video or image and labels it in the inspector. Preview artwork stays out of the library.
 
 ## Battery and performance
 
@@ -179,7 +181,7 @@ Choose **Desktop Overlay → Clock** for a per-wallpaper time, date or both. The
 - **The wallpaper doesn't come back after restarting.** Turn on **Start live wallpaper at login** in Settings. If macOS asks, allow **Mirage Engine** in System Settings → General → Login Items & Extensions.
 - **The background player is off.** Open **Settings → Background Playback**. If a wallpaper is assigned, click **Start Player**.
 - **It says Paused or Waiting.** Something in the pause rules applies: windows covering the desktop, Low Power Mode, battery, or heat. The menu bar icon shows which one; change the rules in Settings.
-- **A file won't add.** MKV and AVI aren't supported by macOS. For a packed scene with no separately playable media, look for a Video or Web version.
+- **A file won't add.** MKV and AVI aren't supported by macOS. If a scene lacks supported 2D layers or separate playable media, look for a Video or Web version.
 - **Discover can't see Downloads.** Allow Mirage in System Settings → Privacy & Security → Files and Folders. Rebuilding the app can make macOS ask again.
 - **The lock screen isn't animated.** On purpose. On macOS 26 that needs editing Apple's private wallpaper catalog, which can break between updates. The lock screen shows the matching still instead.
 - **Screen Time counts Mirage Engine as always open.** Its wallpaper window is always on screen. Every live wallpaper app on macOS has this quirk.
@@ -227,9 +229,9 @@ Where things live on your Mac:
 
 ## Uninstall
 
-1. In Settings, turn off **Start live wallpaper at login**.
-2. Choose **Turn Off Live Wallpaper** (Mirage Engine quits), then quit Mirage.
-3. Delete `/Applications/Mirage.app` and `~/Library/Application Support/Mirage`.
+Open the installed copy and choose **Settings → Uninstall Mirage…**. Review the library, settings and optional originals in Downloads or Wallpaper Engine Workshop. Select only the extra files you want removed. Choose **Review Removal…**, check the full list, then confirm **Uninstall Mirage**.
+
+The app goes to Trash. The selected data is permanently deleted. Mirage also stops playback, removes its login items and requests a privacy reset for Mirage and Mirage Engine. Steam, its manifests and other games stay installed. Steam may download subscribed items again. See the [cleanup guide](docs/USER_GUIDE.md#updating-and-uninstalling).
 
 ## License
 

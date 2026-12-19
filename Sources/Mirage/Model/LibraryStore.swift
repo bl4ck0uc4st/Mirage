@@ -110,6 +110,10 @@ final class LibraryStore: ObservableObject {
         case .image:
             guard let url = mediaURL(for: wallpaper) else { return nil }
             return .image(url)
+        case .scene:
+            guard wallpaper.storedName == wallpaper.id.uuidString + ".scene",
+                  let folder = mediaURL(for: wallpaper) else { return nil }
+            return .scene(folder)
         case .webVideo:
             guard let page = wallpaper.entryFile else { return nil }
             return .webVideo(page: paths.media.appendingPathComponent(page), readAccess: paths.media)

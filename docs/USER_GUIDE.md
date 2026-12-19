@@ -53,7 +53,7 @@ What happens when you add something:
 
 ## The library window
 
-- **Sidebar:** All Wallpapers, Favorites, Videos, Web & HTML, Still Images, Discover and Settings. The card at the bottom shows what's playing, with pause and shuffle buttons.
+- **Sidebar:** All Wallpapers, Favorites, Videos, Web & HTML, Still Images, Scenes, Discover and Settings. The card at the bottom shows what's playing, with pause and shuffle buttons.
 - Switch between **Grid** and **List** above the collection. Badges show the detected resolution, and icons mark audio tracks and native clocks.
 - Search for a name, website, format, quality such as **4K**, or a Workshop item ID. The sort menu offers Recently Added, Name and Length.
 - Use **Add** to import files, find Steam projects or check Downloads. The inspector button (⌥⌘I) shows the selected wallpaper’s controls.
@@ -156,7 +156,13 @@ Use **Browse Workshop → Web Clocks** to find projects that display live time. 
 
 Some web wallpapers animate bars in time with a bundled song. Mirage can load the project's own `spectrum.bin` from beside its HTML page. Choose the bundled music option if the project offers a choice of sources. Bundled music requires no audio capture.
 
-The **Include scenes** switch reveals scene projects. **Check Media** looks for a separate playable video or image, ignoring preview art. These imports only include that media, compatible audio and recognized clock settings. Effects and scripts inside `scene.pkg` require Wallpaper Engine.
+### 2D scenes
+
+Choose **Discover → Browse Workshop → Scene Wallpapers**. Paste the item link and choose **Add** once Steam finishes downloading it. You can also drop the complete project folder or its `scene.pkg` into Mirage. Keep `project.json` beside the package when available so Mirage can read the title and defaults.
+
+Open **Scenes** and select the wallpaper. In **Scene controls**, switch individual features on or off. For example, [Thor Marvel (clock removable)](https://steamcommunity.com/sharedfiles/filedetails/?id=2600810722) has a clock, date, 24-hour mode, seconds, motion, light rays and lightning. Choose **All Displays → Set as Wallpaper**. Closing the library leaves the engine running. **Turn Off Live Wallpaper** stops playback and keeps the project in your library.
+
+Mirage supports a subset of 2D scenes up to 512 MiB. It reads supported image layers and embedded fonts, and recreates some effects locally. Appearance can vary when resources normally come from Wallpaper Engine. Mirage skips downloaded scene scripts, custom shaders, unsupported textures and packed audio. Check the notice in the inspector for skipped effects. If only a separate background movie or image can be imported, Mirage identifies it and ignores the preview artwork.
 
 ### Cyber Deck
 
@@ -181,8 +187,13 @@ git pull && ./build.sh --install
 
 Your library and settings stay as they are.
 
-**Uninstall:**
+### Remove Mirage and its data
 
-1. In Settings, turn off **Start live wallpaper at login**.
-2. Choose **Turn Off Live Wallpaper**, then quit Mirage.
-3. Delete `/Applications/Mirage.app` and `~/Library/Application Support/Mirage`.
+1. Open `/Applications/Mirage.app` and choose **Settings → Uninstall Mirage…**. Wait for active imports or downloads to finish. If macOS asks for access to Downloads, it is used to review originals.
+2. Expand **Mirage library and settings** to inspect the required data. This includes imported copies, thumbnails, stills and local preferences.
+3. Expand **Original downloads** or **Wallpaper Engine Workshop** to select individual items or **Select all** in that group. Both groups start unchecked. Mirage identifies matching originals and downloads from known wallpaper sites. Use **Choose other wallpaper downloads…** to include individual images, videos or `scene.pkg` files from any site in Downloads.
+4. Select **Review Removal…**. Check the paths and any items skipped because of access or links. **Cancel** leaves everything in place. Choosing **Uninstall Mirage** permanently deletes the listed data. Only the application moves to Trash.
+
+Mirage stops the player and unregisters its login items. Connected desktops using files being removed switch to the macOS default image. Mirage asks macOS to [reset privacy decisions](https://developer.apple.com/documentation/xcode/resetting-access-to-protected-resources-in-macos) for its own app and engine. If you reinstall, macOS may ask again. If a reset fails, the app stays installed and shows the error. Some data may already be deleted. Retry to review what remains.
+
+Steam itself, other games, Workshop subscriptions and Steam manifests stay in place. Steam may fetch subscribed items again. To prevent this, unsubscribe from those items in Steam.

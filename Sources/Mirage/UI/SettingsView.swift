@@ -20,6 +20,7 @@ struct SettingsView: View {
     @LocalState private var launchAtLogin = LoginItem.isEnabled
     @LocalState private var needsApproval = LoginItem.needsApproval
     @LocalState private var librarySize = "Calculating…"
+    @LocalState private var showUninstall = false
 
     var body: some View {
         Form {
@@ -80,9 +81,22 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(Color.secondary)
             }
+
+            Section {
+                LabeledContent {
+                    Button("Uninstall Mirage…", role: .destructive) {
+                        model.flushPendingSave()
+                        showUninstall = true
+                    }
+                    .disabled(model.importProgress != nil || model.workshopStatus.isBusy)
+                } label: {
+                    SettingLabel("Remove Mirage", "Review the app, library, permissions and optional wallpaper downloads before removing anything.")
+                }
+            }
         }
         .formStyle(.grouped)
         .navigationTitle("Settings")
+        .sheet(isPresented: $showUninstall) { UninstallView() }
         .onAppear { refreshStatus() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshStatus()

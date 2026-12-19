@@ -99,6 +99,7 @@ final class AppModel: ObservableObject {
         case .videos: return "Videos"
         case .web: return "Web & HTML"
         case .images: return "Still Images"
+        case .scenes: return "Scenes"
         case .discover: return "Discover"
         case .settings: return "Settings"
         }
@@ -111,6 +112,7 @@ final class AppModel: ObservableObject {
         case .videos: items = items.filter { $0.kind.isVideo }
         case .web: items = items.filter { $0.kind.isWeb }
         case .images: items = items.filter { $0.kind == .image }
+        case .scenes: items = items.filter { $0.kind == .scene }
         default: break
         }
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -241,13 +243,14 @@ final class AppModel: ObservableObject {
     func presentImportPanel() {
         let panel = NSOpenPanel()
         panel.title = "Add Wallpapers"
-        panel.message = "Choose videos, GIFs, images, HTML files, or folders."
+        panel.message = "Choose media, a Wallpaper Engine folder, or a scene.pkg file."
         panel.prompt = "Add"
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = true
         panel.canChooseFiles = true
         var types: [UTType] = [.movie, .mpeg4Movie, .quickTimeMovie, .gif, .image, .html, .folder]
         if let webm = UTType(filenameExtension: "webm") { types.append(webm) }
+        if let package = UTType(filenameExtension: "pkg") { types.append(package) }
         panel.allowedContentTypes = types
         if panel.runModal() == .OK {
             importFiles(panel.urls)
@@ -517,7 +520,7 @@ final class AppModel: ObservableObject {
         let wallpaper = Importer.website(url)
         library.add([wallpaper])
         selectedID = wallpaper.id
-        if sidebar == .discover || sidebar == .settings || sidebar == .images || sidebar == .videos { sidebar = .all }
+        if sidebar == .discover || sidebar == .settings || sidebar == .images || sidebar == .scenes || sidebar == .videos { sidebar = .all }
         if desktop.assignments.isEmpty {
             apply(wallpaper)
         } else {

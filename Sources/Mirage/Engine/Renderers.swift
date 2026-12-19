@@ -24,7 +24,7 @@ extension Scaling {
 /// Base class for everything that can draw a wallpaper: desktop windows and in-app previews use the same views.
 class RendererView: NSView {
     /// Called once with a snapshot of the content (used to make thumbnails for web wallpapers).
-    var onSnapshot: (@MainActor (NSImage) -> Void)?
+    final var onSnapshot: (@MainActor (NSImage) -> Void)?
 
     private var clock: ClockOverlay?
     private var isRunning = false
@@ -99,6 +99,8 @@ class RendererView: NSView {
         switch source {
         case .video(let url):
             return VideoRendererView(url: url, options: options)
+        case .scene(let folder):
+            return SceneRendererView(folder: folder, options: options)
         case .image(let url):
             return ImageRendererView(url: url, options: options)
         case .webVideo(let page, let root):

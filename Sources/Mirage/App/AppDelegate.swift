@@ -53,6 +53,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if MirageUninstaller.finished { return .terminateNow }
+        if MirageUninstaller.inProgress { return .terminateCancel }
         model.flushPendingSave()
         guard !model.desktop.assignments.isEmpty, EngineLink.launchPending else {
             return .terminateNow
@@ -79,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// Open With → Mirage, drops on the Dock icon, and `open -a Mirage file.mp4`.
     func application(_ application: NSApplication, open urls: [URL]) {
+        guard !MirageUninstaller.inProgress else { return }
         showLibrary()
         let files = urls.filter { $0.isFileURL }
         if !files.isEmpty { model.importFiles(files) }
@@ -200,6 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// AppKit asks this before showing or running a menu item.
     @objc func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        guard !MirageUninstaller.inProgress else { return false }
         switch menuItem.action {
         case #selector(menuApplySelected(_:)), #selector(menuRevealSelected(_:)):
             return model.selectedID != nil

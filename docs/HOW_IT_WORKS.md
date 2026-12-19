@@ -103,12 +103,24 @@ Discover checks common Steam and SteamCMD Workshop paths on demand. For a pasted
 
 While tracking a download, the library checks new Workshop log entries for the requested item and verifies the project manifest on disk before offering **Add**. It reads at most 64 KiB of new log data per check. Tracking stops on completion, error, timeout, replacement or clearing the input. The background renderer never polls Steam. Manual download options remain available.
 
+## Local 2D scenes
+
+`SceneArchive` reads a bounded PKGV0016 directory, checks the offsets and reads only requested entries. Scene imports keep the package and optional manifest in a private per-wallpaper folder. No archive paths are extracted or executed. `SceneDocument` resolves supported layer properties and textures, including raw pixels, LZ4 masks and embedded JPEG or PNG images. It reports partial support when it skips features.
+
+Each active project has one `SceneSession`. The Metal renderer uses the full canvas for motion and compositing, half-size temporary buffers for rays, and a bounded pool of shared display buffers. It skips a frame when the pool is busy. With all displays paused, it stops scheduling GPU work. Native text and lightning layers respect each screen’s scaling. The engine uses its own fixed shaders and procedural lighting where Wallpaper Engine normally supplies textures.
+
+## Uninstall
+
+`UninstallPlan` snapshots reviewed paths and identities. It checks the selection again before deletion, rejects links and changed files, and removes only the reviewed children through open parent directories. Workshop cleanup is restricted to numeric Wallpaper Engine item folders below `workshop/{content,downloads,temp}/431960`. Downloads are optional. The application checks the installed bundles, stops the embedded player, unregisters its login items and replaces desktop pictures that depend on selected files. It removes selected files before requesting privacy resets so the Downloads permission remains available. Each `tccutil` request includes an explicit Mirage bundle identifier. `MirageRemoval` verifies the installed app and player again before moving the app to Trash.
+
 ## Matching the macOS wallpaper
 
-When enabled, the engine grabs a full-resolution frame half a second into the video (`StillMaker`) and sets it with `NSWorkspace.setDesktopImageURL`, so Mission Control, Space switches and the lock screen show a matching still.
+When enabled, the engine grabs a full-resolution frame half a second into the video (`StillMaker`) and sets it with `NSWorkspace.setDesktopImageURL`, so Mission Control, Space switches and the lock screen show a matching still. A scene uses its full-size base artwork without a frozen clock.
 
 ## Building
 
 `build.sh` runs `swift build`, assembles both bundles, and signs them ad hoc (the engine first, then the app around it). `--install` also stops any running copy of either app, copies the result to `/Applications` and opens it. Run `swift test --disable-xctest` with the Swift Testing framework. GitHub Actions builds the bundle on main and pull requests. Optional hardware checks use two silent, one-second landscape HEVC movies named `probe-4k-hevc.mov` and `probe-8k-hevc.mov` in a directory specified by `MIRAGE_MEDIA_FIXTURES`. They compare source and copy, validate stills, check AVPlayerLayer presentation size and looping, and verify embedded audio detection.
 
 The views avoid SwiftUI's macro-based `@State` (it uses a small `LocalState` wrapper instead), so the project builds with the Command Line Tools alone, without the full Xcode app.
+
+For optional integration checks, `MIRAGE_SCENE_FIXTURE` points to the downloaded project directory for Workshop item `2600810722`, `MIRAGE_TEST_SIGNED_APP` points to a signed Mirage.app, and `MIRAGE_TEST_STEAM_APP` points to Steam.app. Cleanup tests use temporary files and simulated privacy requests.

@@ -10,7 +10,7 @@ struct WorkshopPanel: View {
     @LocalState private var scanning = true
     @LocalState private var refresh = 0
     @LocalState private var limit = 4
-    @LocalState private var includeScenes = false
+    @LocalState private var includeScenes = true
 
     private var item: WorkshopItem? { WorkshopItem(model.workshopDraft) }
 
@@ -29,6 +29,7 @@ struct WorkshopPanel: View {
                 Menu("Browse Workshop") {
                     Link("Video Wallpapers", destination: WallpaperSource.workshopVideos)
                     Link("Web Wallpapers", destination: WallpaperSource.workshopWeb)
+                    Link("Scene Wallpapers", destination: WallpaperSource.workshopScenes)
                     Link("Web Clocks", destination: WallpaperSource.workshopClocks)
                 }
                 .fixedSize()
@@ -139,7 +140,7 @@ struct WorkshopPanel: View {
                 }
             }
             if available.isEmpty {
-                Text("Only scenes were found. Include scenes to check for separate video or image files.")
+                Text("Turn on Include scenes to see downloaded scene wallpapers.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -160,7 +161,7 @@ struct WorkshopPanel: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(project.title).lineLimit(1)
                 if project.kind == .scene {
-                    Text("Only separate media can be imported. Effects need Wallpaper Engine.")
+                    Text("Scene · Supports 2D layers and selected effects")
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
                     Link("\(project.kind.rawValue.capitalized) · \(project.id) ↗", destination: project.item.url)
@@ -177,7 +178,7 @@ struct WorkshopPanel: View {
             if let wallpaper = existingWallpaper(for: project.item) {
                 showInLibrary(wallpaper)
             } else {
-                Button(project.kind == .scene ? "Check Media" : "Add") {
+                Button("Add") {
                     model.importFiles([project.folder])
                 }
                 .buttonStyle(.borderedProminent)

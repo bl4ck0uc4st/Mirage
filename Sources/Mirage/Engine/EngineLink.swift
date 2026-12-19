@@ -77,7 +77,7 @@ enum EngineLink {
     /// Starts Mirage Engine in the background unless it's already running.
     @MainActor
     static func launchEngine() {
-        guard !launchPending, !isEngineRunning else { return }
+        guard !MirageUninstaller.inProgress, !launchPending, !isEngineRunning else { return }
         let url = engineURL
         guard FileManager.default.fileExists(atPath: url.path) else {
             NSLog("Mirage: the background player is missing from the app (\(url.path)). Build with build.sh.")

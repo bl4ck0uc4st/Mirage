@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5
+
+- Import supported 2D `scene.pkg` projects from Discover, a folder or the package file. Edit supported clocks, dates, motion, light rays and lightning in **Scenes**.
+- Share one native Metal render across displays. Pause GPU rendering when every display is paused and use full-size scene artwork for the macOS still.
+- Review and uninstall Mirage from Settings. Remove its library, preferences and login items, reset privacy decisions for both Mirage bundles, and optionally remove specific Downloads originals and Wallpaper Engine Workshop folders.
+
 ## 1.4
 
 - Edit Cyber Deck’s main forecast, six world clocks, units, panels, rendering mode and market currency in the library. Existing imports gain these controls automatically.

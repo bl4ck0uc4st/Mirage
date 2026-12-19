@@ -103,6 +103,9 @@ struct SidebarView: View {
                 Section("Media") {
                     row(.videos, "Videos", "film", .purple, count: counts.videos)
                     row(.images, "Still Images", "photo", .teal, count: counts.images)
+                    if counts.scenes > 0 {
+                        row(.scenes, "Scenes", "square.3.layers.3d", .orange, count: counts.scenes)
+                    }
                     row(.web, "Web & HTML", "globe", .blue, count: counts.web)
                 }
             }
@@ -145,6 +148,7 @@ private struct LibraryCounts {
     var favorites = 0
     var videos = 0
     var images = 0
+    var scenes = 0
     var web = 0
 
     init(_ wallpapers: [Wallpaper]) {
@@ -153,6 +157,7 @@ private struct LibraryCounts {
             switch item.kind {
             case .video, .webVideo: videos += 1
             case .image: images += 1
+            case .scene: scenes += 1
             case .website, .webFolder: web += 1
             }
         }

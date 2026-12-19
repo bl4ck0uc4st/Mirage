@@ -89,6 +89,7 @@ struct WallpaperSource: Identifiable {
     ]
 
     private static let workshop = "https://steamcommunity.com/workshop/browse/?appid=431960&requiredtags%5B%5D="
+    static let workshopScenes = URL(string: workshop + "Scene")!
     static let workshopVideos = URL(string: workshop + "Video")!
     static let workshopWeb = URL(string: workshop + "Web")!
     static let workshopClocks = URL(string: workshop + "Web&searchtext=clock")!

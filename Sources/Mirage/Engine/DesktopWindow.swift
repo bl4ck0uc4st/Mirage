@@ -320,13 +320,20 @@ enum StillMaker {
         let destination = paths.still(for: id)
         if FileManager.default.fileExists(atPath: destination.path) { return destination }
         switch source {
-        case .video(let url)?:
-            // Only publish a finished JPEG. Cancellation or quitting during an 8K
-            // extraction must not leave a partial image in the cache.
+        case .video?, .scene?:
+            // Only publish a finished JPEG. The library thumbnail is too small
+            // for Mission Control. A scene still excludes its live time and date.
             let temporary = paths.stills.appendingPathComponent(".\(UUID().uuidString).jpg")
             defer { try? FileManager.default.removeItem(at: temporary) }
             do {
-                try await MediaTools.writeVideoFrame(url, to: temporary, at: 0.5, maxPixel: nil)
+                if case .video(let url)? = source {
+                    try await MediaTools.writeVideoFrame(url, to: temporary, at: 0.5, maxPixel: nil)
+                } else if case .scene(let folder)? = source {
+                    try await Task.detached(priority: .utility) {
+                        let image = try SceneDocument(folder: folder).artwork
+                        try MediaTools.writeJPEG(image, to: temporary, quality: 0.94, maxPixel: nil)
+                    }.value
+                }
                 try Task.checkCancellation()
                 try FileManager.default.moveItem(at: temporary, to: destination)
                 return destination

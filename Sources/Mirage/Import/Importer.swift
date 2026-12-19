@@ -104,6 +104,8 @@ enum Importer {
         if fileManager.fileExists(atPath: folder.appendingPathComponent("project.json").path) {
             return .wallpaperEngine(folder)
         }
+        let package = folder.appendingPathComponent("scene.pkg")
+        if fileManager.fileExists(atPath: package.path) { return .file(package) }
         if fileManager.fileExists(atPath: folder.appendingPathComponent("index.html").path) {
             return .webFolder(folder)
         }
@@ -116,6 +118,19 @@ enum Importer {
                                    sourceURL: String?) async throws -> Wallpaper? {
         switch item {
         case .file(let url):
+            if url.pathExtension.lowercased() == "pkg" {
+                guard url.lastPathComponent == "scene.pkg" else {
+                    throw MediaError.unsupported("Choose a Wallpaper Engine scene.pkg file or its project folder.")
+                }
+                let folder = url.deletingLastPathComponent()
+                if FileManager.default.fileExists(atPath: folder.appendingPathComponent("project.json").path) {
+                    guard try WallpaperProject(folder: folder).type == "scene" else {
+                        throw MediaError.unsupported("This manifest doesn't describe a scene.")
+                    }
+                    return try await importWallpaperEngine(folder, paths: paths, signatures: &signatures)
+                }
+                return try importScene(folder: folder, project: nil, paths: paths, signatures: &signatures)
+            }
             return try await importFile(url, paths: paths, signatures: &signatures, sourceURL: sourceURL)
         case .wallpaperEngine(let folder):
             return try await importWallpaperEngine(folder, paths: paths, signatures: &signatures)
@@ -250,8 +265,16 @@ enum Importer {
             if project.type == "scene" {
                 let loose = project.standaloneFile(extensions: videos, subfolders: ["videos", "video"])
                     ?? project.standaloneFile(extensions: ["jpg", "jpeg", "png", "heic", "webp"], subfolders: ["images"])
+                if FileManager.default.fileExists(atPath: folder.appendingPathComponent("scene.pkg").path) {
+                    do {
+                        return try importScene(folder: folder, project: project, paths: paths, signatures: &signatures)
+                    } catch let error as MediaError where loose != nil {
+                        if case .unsupported = error { /* Fall back to a separate image or movie. */ }
+                        else { throw error }
+                    }
+                }
                 guard let loose else {
-                    throw MediaError.unsupported("“\(project.title)” needs Wallpaper Engine to render its scene. No single playable background was found. Choose a Video or Web item in Discover.")
+                    throw MediaError.unsupported("“\(project.title)” has no scene.pkg or separate playable background. Check the download in Steam.")
                 }
                 source = loose
             } else {
@@ -288,7 +311,7 @@ enum Importer {
                 }
             }
         default:
-            throw MediaError.unsupported("Choose a Wallpaper Engine Video or Web project. Executable wallpapers can't run in Mirage.")
+            throw MediaError.unsupported("Choose a Wallpaper Engine Video, Web or 2D Scene project. Executable wallpapers can't run in Mirage.")
         }
         if let item = project.item {
             wallpaper.workshopID = item.id
@@ -298,6 +321,60 @@ enum Importer {
         if wallpaper.kind.isWeb || wallpaper.kind == .webVideo || wallpaper.hasAudio == true || wallpaper.soundtrackName != nil {
             wallpaper.volume = 0.25
         }
+        return wallpaper
+    }
+
+    /// Keep only the package and optional settings. Never unpack paths from the archive onto disk.
+    private static func importScene(folder: URL, project: WallpaperProject?, paths: LibraryPaths,
+                                    signatures: inout Set<String>) throws -> Wallpaper? {
+        guard try folder.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false else {
+            throw MediaError.unsupported("Choose a scene folder without symbolic links.")
+        }
+        let package = try WallpaperProject.file(in: folder, named: "scene.pkg")
+        let info = try package.resourceValues(forKeys: [.fileSizeKey])
+        guard let size = info.fileSize, (16...536_870_912).contains(size) else {
+            throw MediaError.unsupported("Choose a complete scene.pkg up to 512 MiB.")
+        }
+        let title = project?.title ?? prettyName(folder.lastPathComponent)
+        var wallpaper = Wallpaper(id: UUID(), name: title, kind: .scene, dateAdded: Date())
+        wallpaper.workshopID = project?.item?.id
+        wallpaper.sourceURL = project?.item?.url.absoluteString
+        wallpaper.originalFileName = folder.lastPathComponent + "/scene.pkg"
+        wallpaper.fileSize = Int64(size)
+        if let signature = wallpaper.importSignature, signatures.contains(signature) { return nil }
+        let stored = wallpaper.id.uuidString + ".scene"
+        let destination = paths.media.appendingPathComponent(stored, isDirectory: true)
+        let files = FileManager.default
+        try files.createDirectory(at: destination, withIntermediateDirectories: false)
+        var finished = false
+        defer {
+            if !finished {
+                try? files.removeItem(at: destination)
+                try? files.removeItem(at: paths.thumbnail(for: wallpaper.id))
+            }
+        }
+        try files.copyItem(at: package, to: destination.appendingPathComponent("scene.pkg"))
+        if project != nil {
+            try files.copyItem(at: WallpaperProject.file(in: folder, named: "project.json"),
+                               to: destination.appendingPathComponent("project.json"))
+        }
+        let scene: SceneDocument
+        do {
+            scene = try SceneDocument(folder: destination)
+        } catch is CancellationError { throw CancellationError() }
+        catch let problem as MediaError { throw problem }
+        catch {
+            throw MediaError.unsupported("“\(title)” is incomplete or uses a scene format Mirage can't read yet.")
+        }
+        wallpaper.storedName = stored
+        wallpaper.pixelWidth = scene.artwork.width
+        wallpaper.pixelHeight = scene.artwork.height
+        wallpaper.hasAudio = false
+        wallpaper.projectToggles = scene.toggles
+        wallpaper.sceneNotes = scene.notes
+        try MediaTools.writeJPEG(scene.artwork, to: paths.thumbnail(for: wallpaper.id), quality: 0.86, maxPixel: 960)
+        if let signature = wallpaper.importSignature { signatures.insert(signature) }
+        finished = true
         return wallpaper
     }
 

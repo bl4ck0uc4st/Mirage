@@ -1,7 +1,6 @@
 import Foundation
 
-/// Read only project metadata and ordinary media files. A scene package, an executable,
-/// or an external path in a manifest is never opened as wallpaper content.
+/// Read project metadata and validate paths. Scene archives have their own data-only reader.
 struct WallpaperProject {
     let folder: URL
     let type: String

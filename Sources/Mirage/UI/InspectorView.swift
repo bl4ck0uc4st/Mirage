@@ -80,6 +80,11 @@ struct WallpaperInspector: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if let notes = wallpaper.sceneNotes {
+                    Label(notes, systemImage: "info.circle")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let settings = wallpaper.cyberDeckSettings {
                     CyberDeckControls(wallpaper: wallpaper, settings: settings)
                     MusicControls(wallpaper: wallpaper)
@@ -87,7 +92,9 @@ struct WallpaperInspector: View {
                     projectSection
                 }
                 playbackSection
-                clockSection
+                if wallpaper.kind != .scene || !wallpaper.projectToggles.contains(where: { $0.id == "scene.clock" }) {
+                    clockSection
+                }
                 DisclosureGroup("File details") { detailsSection.padding(.top, 8) }
                     .font(.callout.weight(.medium))
                 actionsSection
@@ -261,7 +268,7 @@ struct WallpaperInspector: View {
 
     private var projectSection: some View {
         VStack(alignment: .leading, spacing: 11) {
-            SectionHeader("Workshop controls")
+            SectionHeader(wallpaper.kind == .scene ? "Scene controls" : "Workshop controls")
             ForEach(wallpaper.projectToggles) { field in
                 Toggle(field.label, isOn: Binding(get: { field.enabled }, set: { value in
                     library.update(wallpaper.id) { item in
@@ -357,7 +364,7 @@ struct WallpaperInspector: View {
                         .toggleStyle(.switch).controlSize(.small)
                 }
             }
-            if wallpaper.kind == .webFolder {
+            if wallpaper.kind == .webFolder || wallpaper.kind == .scene {
                 Text("Adds a separate clock over the project’s own design.")
                     .font(.caption).foregroundStyle(.secondary)
             }
