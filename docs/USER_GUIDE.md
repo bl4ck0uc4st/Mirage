@@ -121,6 +121,8 @@ Mirage also pauses on its own. You'll see the reason in the menu bar menu and in
 | Paused on battery | You turned on Pause on battery power and you're unplugged |
 | Paused while your Mac cools down | macOS reports heavy thermal pressure |
 
+When you put one native video on multiple screens, the displays share a player and stay in sync. The player can pause when all its screens are covered. For a local web wallpaper, each display has its own page so the layout can adapt. If another display is still playing that project, Mirage can release the covered copy after five seconds. When you uncover it, you may see a still briefly as that copy restarts from the beginning.
+
 ## Settings
 
 Open with **⌘,** or the Settings item in the sidebar.
@@ -149,6 +151,8 @@ Select a wallpaper and press **⌘⌫**, or use **Remove from Library…** in th
 Paste an item link or ID into **Discover**. You can also paste the link in the library with ⌘V. Use **Add** for downloaded items or **Show in Library** for an existing import. If the files are elsewhere, click **Choose Folder** and point it at the project containing `project.json`. See the [Steam guide](../README.md#steam-workshop) for downloads through Steam or SteamCMD.
 
 Use **Browse Workshop → Web Clocks** to find projects that display live time. Web content runs in WebKit and compatibility varies. Import only projects you trust. A Web project may fetch its own online content. Mirage skips external file references, and the wallpaper cannot click or type on your behalf.
+
+Some web wallpapers animate bars in time with a bundled song. Mirage can load the project's own `spectrum.bin` from beside its HTML page. Choose the bundled music option if the project offers a choice of sources. Mirage does not record your Mac's audio.
 
 The **Include scenes** switch reveals scene projects. **Check Media** looks for a separate playable video or image, ignoring preview art. These imports only include that media, compatible audio and recognized clock settings. Effects and scripts inside `scene.pkg` require Wallpaper Engine.
 

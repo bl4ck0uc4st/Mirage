@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3
+
+- Share one native video player across desktop displays showing the same video. Keep separate display sizing and play the soundtrack once.
+- Release a covered duplicate local web page after five seconds when another screen is playing it. Keep a full-size still while it reloads.
+- Support bundled `spectrum.bin` music data in local Workshop web projects and reuse the glow around compatible spectrum bars. Video files, playback speed and resolution are unchanged.
+
 ## 1.2.1
 
 - Recover when WebKit stalls on the last frame of a looping local WebM, including video backgrounds in Workshop projects. The page, clock and music keep running.

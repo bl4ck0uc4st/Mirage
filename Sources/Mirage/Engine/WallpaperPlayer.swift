@@ -1,5 +1,20 @@
 import AppKit
 
+extension PlaybackPolicy {
+    /// Only an actual playing peer can take over for a covered copy. This also
+    /// works when the user has muted all audio, so audio ownership is unrelated.
+    static func coveredDuplicates(_ inputs: PolicyInputs, displays: [String: UUID],
+                                  covered: Set<String>) -> Set<String> {
+        guard inputs.pauseWhenCovered, globalPauseReason(inputs) == nil,
+              !covered.isEmpty else { return [] }
+        let active = Set(displays.compactMap { covered.contains($0.key) ? nil : $0.value })
+        return covered.filter { key in
+            guard let id = displays[key] else { return false }
+            return active.contains(id)
+        }
+    }
+}
+
 /// Runs inside Mirage Engine. Owns the desktop windows: which wallpaper plays on which display,
 /// and when it plays. Reads what to show from state.json and the library, and never edits the library.
 @MainActor
@@ -16,6 +31,7 @@ final class WallpaperPlayer {
 
     private let library: LibraryStore
     private let monitor = SystemMonitor()
+    private let videoSessions = DesktopVideoSessions()
     private var surfaces: [String: DisplaySurface] = [:]
     private var screenOrder: [String] = []
     private var coveredDisplays: Set<String> = []
@@ -208,7 +224,9 @@ final class WallpaperPlayer {
         let aboveIcons = Pref.bool(Pref.hideDesktopIcons)
         var thumbnailOwners = Set<UUID>()
 
-        for entry in keyed {
+        // A duplicate that will be released should not claim the only thumbnail hook.
+        let visibleFirst = keyed.sorted { !coveredDisplays.contains($0.key) && coveredDisplays.contains($1.key) }
+        for entry in visibleFirst {
             let key = entry.key
             guard let id = assignments.wallpaperID(for: key),
                   let wallpaper = library.wallpaper(id),
@@ -216,7 +234,7 @@ final class WallpaperPlayer {
                 if let surface = surfaces.removeValue(forKey: key) { surface.close() }
                 continue
             }
-            let surface = surfaces[key] ?? DisplaySurface(screen: entry.screen, key: key)
+            let surface = surfaces[key] ?? DisplaySurface(screen: entry.screen, key: key, videoSessions: videoSessions)
             surfaces[key] = surface
             surface.place(on: entry.screen, aboveIcons: aboveIcons)
             let play = PlaybackPolicy.shouldPlay(inputs, covered: coveredDisplays.contains(key))
@@ -282,6 +300,9 @@ final class WallpaperPlayer {
     private func applyPlayback() {
         let inputs = currentInputs()
         let owners = audioOwners(inputs)
+        let duplicates = PlaybackPolicy.coveredDuplicates(inputs,
+                                                          displays: surfaces.compactMapValues(\.wallpaperID),
+                                                          covered: coveredDisplays)
         var anyPlaying = false
         for (key, surface) in surfaces {
             let play = PlaybackPolicy.shouldPlay(inputs, covered: coveredDisplays.contains(key))
@@ -289,6 +310,7 @@ final class WallpaperPlayer {
                 surface.apply(playbackOptions(for: wallpaper, key: key, owners: owners))
             }
             surface.setPlaying(play)
+            surface.setCoveredDuplicate(duplicates.contains(key))
             if play { anyPlaying = true }
         }
 

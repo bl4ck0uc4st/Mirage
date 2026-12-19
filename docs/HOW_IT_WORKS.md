@@ -62,6 +62,18 @@ Renderers (`Engine/Renderers.swift`):
 
 The library uses static, size-appropriate previews. An actor decodes thumbnails serially with ImageIO and keeps an NSCache with a 24 MiB cost target and 64 entries. Opening the inspector alone never starts another video player. The optional live preview is released when occluded or dismissed.
 
+### Repeated wallpapers
+
+Desktop layers for one native video share an AVFoundation queue, looper and playback position. Each layer keeps its own bounds, gravity and display scale. A covered display can stay in sync with a visible one. When no display needs playback, the queue pauses. Library previews stay independent.
+
+Each web page keeps its own viewport. If a local project is playing elsewhere and a second copy stays covered for five seconds, Mirage can retire the second WebKit view after a successful full-size snapshot. Uncovering the display starts a fresh page behind that still. A failed snapshot leaves the paused view in place. A manual or system pause never initiates retirement.
+
+### Local music visualizers
+
+`LocalSpectrum` accepts a regular file named `spectrum.bin` beside the declared HTML entry of a local web project. It checks each path component and caps the file at 4 MiB. A main-frame script supplies the bytes for a plain relative fetch of that file in the entry page. Other requests stay with WebKit.
+
+For compatible round vertical bars on a 2D `#spectrum` canvas, Mirage caches blurred shadows in a 1024 × 768 surface. Only the diffuse shadow length is rounded to a device pixel. WebKit still draws the original gradient stroke at its fractional coordinates. Unsupported paths, filters, transforms, translucent gradients and cache overflow use the normal canvas implementation. Video decoding, frame timing and the original project files are independent of this cache.
+
 ## When it pauses
 
 `PlaybackPolicy` is plain logic over a few inputs from `SystemMonitor`:

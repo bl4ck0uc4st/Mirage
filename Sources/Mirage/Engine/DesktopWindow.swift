@@ -34,11 +34,35 @@ final class DesktopWindow: NSWindow {
     }
 }
 
+/// Reuses the exact WebKit pause image, including its backing scale. A native
+/// clock, if enabled, is rendered separately as on the live page.
+final class FrozenPageView: RendererView {
+    init(image: NSImage, frame: NSRect, options: PlaybackOptions) {
+        super.init(frame: frame)
+        let still = NSImageView(frame: bounds)
+        still.image = image
+        still.imageScaling = .scaleAxesIndependently
+        still.autoresizingMask = [.width, .height]
+        addSubview(still)
+        apply(options)
+    }
+
+    override func apply(_ options: PlaybackOptions) {
+        // A volume update can arrive before setPlaying restores the actual page.
+        var visual = options
+        visual.soundtrack = nil
+        super.apply(visual)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+}
+
 /// One display's desktop window plus the renderer currently shown in it.
 @MainActor
 final class DisplaySurface {
     let key: String
     let window: DesktopWindow
+    private let videoSessions: DesktopVideoSessions
     private(set) var wallpaperID: UUID?
     private var source: MediaSource?
     private var renderer: RendererView?
@@ -46,9 +70,13 @@ final class DisplaySurface {
     private var options: PlaybackOptions?
     private var playing = false
     private var aboveIcons = false
+    private var retireTask: Task<Void, Never>?
+    private var revealTask: Task<Void, Never>?
+    private var configureRenderer: ((RendererView) -> Void)?
 
-    init(screen: NSScreen, key: String) {
+    init(screen: NSScreen, key: String, videoSessions: DesktopVideoSessions) {
         self.key = key
+        self.videoSessions = videoSessions
         self.window = DesktopWindow.make(for: screen)
     }
 
@@ -70,7 +98,8 @@ final class DisplaySurface {
               source: MediaSource,
               options: PlaybackOptions,
               playing: Bool,
-              configure: (RendererView) -> Void) {
+              configure: @escaping (RendererView) -> Void) {
+        configureRenderer = configure
         if wallpaperID == id, self.source == source, renderer != nil {
             apply(options)
             setPlaying(playing)
@@ -80,6 +109,7 @@ final class DisplaySurface {
         guard let container = window.contentView else { return }
 
         // Rapid switching must never leave a stack of active video queues or web views.
+        cancelRetirement()
         finishTransition()
         renderer?.setPlaying(false)
         renderer?.onSnapshot = nil
@@ -89,7 +119,7 @@ final class DisplaySurface {
             renderer = nil
         }
 
-        let next = RendererView.make(for: source, options: options)
+        let next = videoSessions.makeRenderer(for: source, id: id, options: options)
         configure(next)
         next.frame = container.bounds
         next.autoresizingMask = [.width, .height]
@@ -119,6 +149,8 @@ final class DisplaySurface {
     }
 
     private func finishTransition() {
+        revealTask?.cancel()
+        revealTask = nil
         guard let previous = fadingOut else { return }
         fadingOut = nil
         previous.tearDown()
@@ -134,10 +166,67 @@ final class DisplaySurface {
     func setPlaying(_ value: Bool) {
         guard value != playing else { return }
         playing = value
+        if value {
+            cancelRetirement()
+            if let still = renderer as? FrozenPageView { restorePage(behind: still) }
+        }
         renderer?.setPlaying(value)
     }
 
+    private func cancelRetirement() {
+        retireTask?.cancel()
+        retireTask = nil
+    }
+
+    /// Keep short occlusions instant. Longer ones can discard an entire duplicate
+    /// WebKit document, but only after its normal pause snapshot has succeeded.
+    func setCoveredDuplicate(_ covered: Bool) {
+        guard covered, !playing, case .localWeb = source,
+              let page = renderer as? WebRendererView else {
+            cancelRetirement()
+            return
+        }
+        guard retireTask == nil else { return }
+        retireTask = Task { @MainActor [weak self, weak page] in
+            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            guard let self, let page, self.renderer === page, !self.playing else { return }
+            self.retireTask = nil
+            guard let image = page.frozenImage, let container = page.superview,
+                  let options = self.options else { return }
+            self.finishTransition()
+            let still = FrozenPageView(image: image, frame: page.frame, options: options)
+            still.autoresizingMask = [.width, .height]
+            container.addSubview(still)
+            self.renderer = still
+            page.tearDown()
+            page.removeFromSuperview()
+        }
+    }
+
+    /// The page is re-created from the original URL with the latest options.
+    /// Keep the full-size still over it through navigation and the first paint.
+    private func restorePage(behind still: FrozenPageView) {
+        guard let source, let options, let container = still.superview,
+              let page = RendererView.make(for: source, options: options) as? WebRendererView else { return }
+        configureRenderer?(page)
+        page.frame = container.bounds
+        page.autoresizingMask = [.width, .height]
+        container.addSubview(page, positioned: .below, relativeTo: still)
+        renderer = page
+        fadingOut = still
+        page.onPageReady = { [weak self, weak page] in
+            guard let self, let page, self.renderer === page else { return }
+            self.revealTask = Task { @MainActor [weak self, weak page] in
+                do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+                guard let self, let page, self.renderer === page else { return }
+                self.finishTransition()
+            }
+        }
+    }
+
     func close() {
+        cancelRetirement()
+        configureRenderer = nil
         finishTransition()
         renderer?.tearDown()
         renderer?.removeFromSuperview()

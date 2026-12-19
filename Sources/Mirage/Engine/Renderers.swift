@@ -115,33 +115,19 @@ class RendererView: NSView {
 
 final class VideoRendererView: RendererView {
     private let playerLayer = AVPlayerLayer()
-    private let player = AVQueuePlayer()
-    private var looper: AVPlayerLooper?
-    private var preparation: Task<Void, Never>?
-    private var rate: Float = 1
-    private var playing = false
+    private var session: NativeVideoSession?
 
-    init(url: URL, options: PlaybackOptions) {
+    convenience init(url: URL, options: PlaybackOptions) {
+        self.init(session: NativeVideoSession(url: url), options: options)
+    }
+
+    init(session: NativeVideoSession, options: PlaybackOptions) {
+        self.session = session
         super.init(frame: .zero)
-        player.preventsDisplaySleepDuringVideoPlayback = false
-        player.allowsExternalPlayback = false
-        player.isMuted = true
-        playerLayer.player = player
+        session.attach(playerLayer)
         playerLayer.backgroundColor = NSColor.black.cgColor
         layer?.addSublayer(playerLayer)
         apply(options)
-
-        // Preload duration asynchronously. Creating a looper on an unprobed asset can
-        // block the menu and creates a whole queue even for a preview already dismissed.
-        preparation = Task { @MainActor [weak self] in
-            let asset = AVURLAsset(url: url)
-            guard !Task.isCancelled,
-                  let duration = try? await asset.load(.duration), duration.seconds.isFinite,
-                  duration.seconds > 0, !Task.isCancelled, let self else { return }
-            let item = AVPlayerItem(asset: asset)
-            self.looper = AVPlayerLooper(player: self.player, templateItem: item)
-            if self.playing { self.player.rate = self.rate }
-        }
     }
 
     required init?(coder: NSCoder) {
@@ -164,36 +150,18 @@ final class VideoRendererView: RendererView {
     override func apply(_ options: PlaybackOptions) {
         super.apply(options)
         playerLayer.videoGravity = options.scaling.videoGravity
-        let newRate = Float(min(max(options.speed, 0.25), 2.0))
-        player.volume = Float(min(max(options.volume, 0), 1))
-        player.isMuted = options.volume < 0.01
-        guard newRate != rate else { return }
-        rate = newRate
-        if playing, looper != nil { player.rate = rate }
+        session?.apply(options, to: playerLayer)
     }
 
     override func setPlaying(_ playing: Bool) {
         super.setPlaying(playing)
-        guard self.playing != playing else { return }
-        self.playing = playing
-        guard looper != nil else { return }
-        if playing {
-            player.rate = rate
-        } else {
-            player.pause()
-        }
+        session?.setPlaying(playing, on: playerLayer)
     }
 
     override func tearDown() {
         super.tearDown()
-        preparation?.cancel()
-        preparation = nil
-        playing = false
-        player.pause()
-        looper?.disableLooping()
-        looper = nil
-        player.removeAllItems()
-        playerLayer.player = nil
+        session?.detach(playerLayer)
+        session = nil
     }
 }
 
@@ -259,8 +227,11 @@ final class WebRendererView: RendererView, WKNavigationDelegate, WKScriptMessage
     private var loaded = false
     private var snapshotScheduled = false
     private var freezeView: NSImageView?
+    var frozenImage: NSImage? { freezeView?.image }
+    var onPageReady: (@MainActor () -> Void)?
     private var freezeTask: Task<Void, Never>?
     private var projectTask: Task<Void, Never>?
+    private var preparedProject = false
     private var mediaSuspended = false
     private var lastRecovery = Date.distantPast
 
@@ -314,6 +285,20 @@ final class WebRendererView: RendererView, WKNavigationDelegate, WKScriptMessage
         switch mode {
         case .remote(let url):
             webView.load(URLRequest(url: url))
+        case .page(let page, let root) where !preparedProject:
+            // Prepare any local spectrum data before the author's first script runs.
+            // The user content controller survives a WebKit process restart.
+            projectTask = Task { @MainActor [weak self] in
+                let script = await LocalSpectrum.script(page: page, root: root)
+                guard !Task.isCancelled, let self else { return }
+                if let script {
+                    let userScript = WKUserScript(source: script, injectionTime: .atDocumentStart,
+                                                  forMainFrameOnly: true)
+                    self.webView.configuration.userContentController.addUserScript(userScript)
+                }
+                self.preparedProject = true
+                self.webView.loadFileURL(page, allowingReadAccessTo: root)
+            }
         case .page(let page, let root), .video(let page, let root):
             webView.loadFileURL(page, allowingReadAccessTo: root)
         }
@@ -432,6 +417,7 @@ final class WebRendererView: RendererView, WKNavigationDelegate, WKScriptMessage
         projectTask?.cancel()
         freezeTask?.cancel()
         onSnapshot = nil
+        onPageReady = nil
         playing = false
         webView.stopLoading()
         webView.navigationDelegate = nil
@@ -460,6 +446,9 @@ final class WebRendererView: RendererView, WKNavigationDelegate, WKScriptMessage
             }
         }
         updatePlayback()
+        let ready = onPageReady
+        onPageReady = nil
+        ready?()
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
